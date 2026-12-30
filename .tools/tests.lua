@@ -2,7 +2,7 @@ local name = "MelotechQuestTracker"
 local toc = assert(io.open(name..".toc"))
 local manifest = toc:read("*a")
 toc:close()
-assert(manifest:match("## Version: 0%.2%.2") and manifest:match("## SavedVariables: "..name.."DB"))
+assert(manifest:match("## Version: 0%.2%.3") and manifest:match("## SavedVariables: "..name.."DB"))
 local _, entries = manifest:gsub("%.lua", "")
 assert(entries == 1 and manifest:find(name..".lua",1,true))
 
@@ -58,6 +58,19 @@ local function boot(saved, fault)
     end
     local tracker={active=true}
     local panel,art={},{}
+    local function sized(r,w)
+        r.width=w
+        function r:GetWidth() return self.width end
+        function r:SetWidth(v) assert(not combat); self.width=v end
+        return r
+    end
+    local function section(r)
+        r.Header=sized({Background=sized({},274),Text=sized({},200)},260)
+        return sized(r,260)
+    end
+    section(panel)
+    panel.modules={section(tracker)}
+    function panel:AddModule(m) table.insert(self.modules,m) end
     panel.NineSlice=art
     local anchors={"TOPLEFT","BOTTOM","TOPRIGHT"}
     local offsets={TOPLEFT=-30,TOPRIGHT=5}
@@ -92,13 +105,14 @@ local function boot(saved, fault)
             titleHooks=titleHooks+1
             assert(titleHooks==1)
         else
-            assert(t==tracker and k=="AnchorBlock")
+            assert(t==tracker and k=="AnchorBlock" or t==panel and k=="AddModule")
         end
         local original=t[k]
         t[k]=function(...) original(...); fn(...) end
     end
     local border
     local env = {
+        ipairs=ipairs, tostring=tostring,
 
         type=type, pairs=pairs, math=math, tonumber=tonumber, MelotechQuestTrackerDB=saved,
         QuestObjectiveTracker=tracker, ObjectiveTrackerFrame=panel,
@@ -112,7 +126,7 @@ local function boot(saved, fault)
             assert(w==(atlas=="Dungeon" and 18 or 15) and h==w and x==0 and y==(atlas=="Dungeon" and 3 or 2))
             return "<"..atlas..">"
         end,
-        C_AddOns={GetAddOnMetadata=function(n,k) assert(n==name and k=="Version"); return "0.2.2" end},
+        C_AddOns={GetAddOnMetadata=function(n,k) assert(n==name and k=="Version"); return "0.2.3" end},
         CreateFrame=function(kind,...)
             local id,parent,template=...
             if parent==art then
@@ -167,11 +181,34 @@ local function boot(saved, fault)
     handler(frame,"ADDON_LOADED","Other")
     assert(registered and not get)
     handler(frame,"ADDON_LOADED",name)
-    assert(not registered and checkbox and ns.version=="0.2.2")
+    assert(not registered and checkbox and ns.version=="0.2.3")
     local pos=sliders["Icon Position"]
     assert(pos.format(1)=="After Level" and pos.format(2)=="After Title")
     assert(not sliders["Background Transparency"] and env.MelotechQuestTrackerDB.transparency==nil)
     if get() then
+        local width=sliders["Panel Width"]
+        assert(width.get()==panel.width)
+        local function checkWidth(w)
+            for _,r in ipairs({panel,tracker,panel.modules[2]}) do
+                assert(r.width==w and r.Header.width==w)
+                assert(r.Header.Background.width==w+14 and r.Header.Text.width==w-60)
+            end
+        end
+        checkWidth(width.get())
+        width.set(320)
+        panel:AddModule(section({MarkDirty=tracker.MarkDirty}))
+        checkWidth(320)
+        tracker.dirty=false
+        width.set(320); width.set(219); width.set(601); width.set(250.5)
+        assert(not tracker.dirty)
+        combat=true
+        width.set(600)
+        checkWidth(320)
+        combat=false
+        handler(frame,"PLAYER_REGEN_ENABLED")
+        checkWidth(600)
+        width.set(220)
+        checkWidth(220)
         assert(offsets.TOPLEFT==-19 and offsets.TOPRIGHT==14)
         assert(border.shown)
         tracker.refresh()
@@ -187,9 +224,13 @@ local function boot(saved, fault)
         assert(block.layer.shown and block.layer.value==text.value)
         set(false)
         assert(offsets.TOPLEFT==-30 and offsets.TOPRIGHT==5)
+        checkWidth(260)
         assert(not border.shown)
         set(true)
         assert(border.shown)
+        checkWidth(220)
+        width.set(260)
+        checkWidth(260)
         offsets.TOPRIGHT=8
         set(false)
         assert(offsets.TOPLEFT==-30 and offsets.TOPRIGHT==8)
@@ -298,6 +339,11 @@ set(true); set(true)
 db,get,set=boot(db)
 assert(get()==true)
 assert(boot({enabled="bad"}).enabled==true)
+boot({enabled=true,width=380})
+assert(boot({enabled=false,width=900}).width==260)
+local persisted,_,enable=boot({enabled=false,width=360})
+enable(true)
+assert(persisted.width==360)
 local previous={enabled=false,transparency=35,autoUntrack=true}
 assert(boot(previous)==previous and previous.enabled==false and previous.autoUntrack)
 for _,key in ipairs({"SetFocus","GetBindingAction","SetOverrideBinding","Menu"}) do

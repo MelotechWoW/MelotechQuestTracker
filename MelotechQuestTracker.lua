@@ -176,17 +176,68 @@ local function updateBackground()
     end
 end
 
+-- The native container, modules and header artwork have independent widths.
+-- Keep their original differences and leave every row anchored by WoW.
+local widths = {}
+local function resize(region,delta)
+    if not region then return end
+    local current = region:GetWidth()
+    if current<=0 then return end
+    local state = widths[region] or {base=current}
+    widths[region] = state
+    local target = state.base+delta
+    if current~=target then region:SetWidth(target) end
+    state.applied = region:GetWidth()
+end
+
+local function resizeSection(section,delta)
+    resize(section,delta)
+    local header = section.Header
+    if header then
+        resize(header,delta)
+        resize(header.Background,delta)
+        resize(header.Text,delta)
+    end
+end
+
+local function updateWidth()
+    local panel = ObjectiveTrackerFrame
+    if not panel or not panel.modules then return end
+    local delta = db.enabled and db.width-260 or 0
+    if delta==0 and not widths[panel] then return end
+    if InCombatLockdown() then
+        loader:RegisterEvent("PLAYER_REGEN_ENABLED")
+        return
+    end
+    if delta==0 then
+        for region,state in pairs(widths) do
+            if region:GetWidth()==state.applied then region:SetWidth(state.base) end
+        end
+        widths={}
+    else
+        resizeSection(panel,delta)
+    end
+    for _,module in ipairs(panel.modules) do
+        if delta~=0 then resizeSection(module,delta) end
+        module:MarkDirty()
+    end
+end
+
 local function apply()
     if not tracker and ns.IsEnabled() then
         tracker = QuestObjectiveTracker
         if not tracker then loader:RegisterEvent("ADDON_LOADED"); return end
         hooksecurefunc(tracker,"AnchorBlock",watchTitle)
+        if ObjectiveTrackerFrame and ObjectiveTrackerFrame.AddModule then
+            hooksecurefunc(ObjectiveTrackerFrame,"AddModule",updateWidth)
+        end
         hooksecurefunc(tracker,"EndLayout",function()
             if not ns.IsEnabled() then return end
             refresh()
         end)
     end
     if tracker then
+        updateWidth()
         updateBackground()
         refresh()
         tracker:MarkDirty()
@@ -207,6 +258,21 @@ local function registerPanel(category)
     end
     Settings.RegisterInitializer(category,button("Panel",OPEN or "Open",open,nil,false))
 
+    local function validWidth(v)
+        return type(v)=="number" and v>=220 and v<=600 and v%1==0
+    end
+    if not validWidth(db.width) then db.width=260 end
+    local function setWidth(v)
+        if not validWidth(v) or v==db.width then return end
+        db.width=v
+        if tracker and db.enabled then updateWidth() end
+    end
+    local width = Settings.RegisterProxySetting(page,name.."_width",Settings.VarType.Number,
+        "Panel Width",260,function() return db.width end,setWidth)
+    local range = Settings.CreateSliderOptions(220,600,1)
+    range:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right,tostring)
+    Settings.CreateSlider(page,width,range)
+
     if db.iconPosition~=1 then db.iconPosition=2 end
     local function get() return db.iconPosition end
     local function set(v)
@@ -226,6 +292,7 @@ loader:RegisterEvent("ADDON_LOADED")
 loader:SetScript("OnEvent", function(self, event, addon)
     if event=="PLAYER_REGEN_ENABLED" then
         self:UnregisterEvent(event)
+        updateWidth()
         updateBackground()
         return
     end

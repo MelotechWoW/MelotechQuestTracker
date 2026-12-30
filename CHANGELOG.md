@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+
+- Added Panel Width to resize the native tracker and its headers. WoW still handles quest wrapping and navigation.
+
 ## 0.2.2
 
 - Added a bronze border and corners matching Melotech Minimap. The border follows the native background’s size and opacity.
