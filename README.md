@@ -1,5 +1,7 @@
 # Melotech Quest Tracker
 
-Version 0.1.0 adds an account-wide **Enabled** checkbox under **Options > AddOns > Melotech Quest Tracker**. The checkbox saves your preference. This foundation leaves WoW's quest tracker unchanged.
+Tracked quests keep their difficulty color on the bracketed level and display the title in bold white. Turn the styling on or off under **Options > AddOns > Melotech Quest Tracker > Enabled**.
+
+Under **Panel**, choose **After Level** or **After Title** for WoW’s dungeon and elite icons. The addon balances the native background’s side margins. Adjust opacity in WoW’s **Edit Mode > Objective Tracker**.
 
 See the [license](LICENSE) and [branding terms](BRANDING.md).
