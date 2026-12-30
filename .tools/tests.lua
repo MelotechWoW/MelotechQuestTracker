@@ -2,7 +2,7 @@ local name = "MelotechQuestTracker"
 local toc = assert(io.open(name..".toc"))
 local manifest = toc:read("*a")
 toc:close()
-assert(manifest:match("## Version: 0%.2%.15") and manifest:match("## SavedVariables: "..name.."DB"))
+assert(manifest:match("## Version: 1%.0%.0%s") and manifest:match("## SavedVariables: "..name.."DB"))
 local _, entries = manifest:gsub("%.lua", "")
 assert(entries == 1 and manifest:find(name..".lua",1,true))
 local function read(path)
@@ -165,7 +165,7 @@ local function boot(saved, fault, workload, late)
         GetQuestDifficultyColor=function(n) assert(n==30 or n==58); return {r=1,g=1,b=0} end,
         DUNGEON="Donjon",
         ELITE="Élite",
-        C_AddOns={GetAddOnMetadata=function(n,k) assert(n==name and k=="Version"); return "0.2.15" end},
+        C_AddOns={GetAddOnMetadata=function(n,k) assert(n==name and k=="Version"); return "1.0.0" end},
         CreateFrame=function(kind,...)
             local id,parent,template=...
             if parent==art then
@@ -239,7 +239,7 @@ local function boot(saved, fault, workload, late)
         env.QuestObjectiveTracker=tracker
         handler(frame,"ADDON_LOADED","Blizzard_ObjectiveTracker")
     end
-    assert(not registered and checkbox and ns.version=="0.2.15")
+    assert(not registered and checkbox and ns.version=="1.0.0")
     if workload then return workload(tracker,block,text,set) end
     assert(opens==0)
     combat=true

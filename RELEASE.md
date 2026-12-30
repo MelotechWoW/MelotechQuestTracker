@@ -1,5 +1,7 @@
-## 0.2.15
+## 1.0.0
 
-This maintenance build removes temporary error recording. Your tracker appearance and saved preferences stay the same.
+- Read bold quest titles with difficulty colors on the bracketed levels.
+- Optionally highlight dungeon titles in light blue and elite titles in warm yellow.
+- Adjust the width of WoW’s native tracker from 220 to 600. The bronze border and Edit Mode selection follow the panel width.
 
-**Known issue** — WoW blocked an action when untracking a quest from the context menu. The cause is still under investigation.
+**Known issue** — A blocked-action warning was reported when untracking a quest from the context menu. The cause remains unconfirmed.
