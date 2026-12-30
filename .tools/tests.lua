@@ -2,7 +2,7 @@ local name = "MelotechQuestTracker"
 local toc = assert(io.open(name..".toc"))
 local manifest = toc:read("*a")
 toc:close()
-assert(manifest:match("## Version: 0%.2%.13") and manifest:match("## SavedVariables: "..name.."DB"))
+assert(manifest:match("## Version: 0%.2%.14") and manifest:match("## SavedVariables: "..name.."DB"))
 local _, entries = manifest:gsub("%.lua", "")
 assert(entries == 1 and manifest:find(name..".lua",1,true))
 
@@ -44,6 +44,18 @@ local function boot(saved, fault)
     end
     local tracker={active=true}
     local panel,art={},{}
+    local box={points={}}
+    panel.Selection=box
+    function box:GetNumPoints() return #self.points end
+    function box:GetPoint(i) return unpack(self.points[i]) end
+    function box:SetPoint(p,parent,edge,x,y)
+        assert(not combat and parent==panel and edge==p)
+        self.points[p=="TOPLEFT" and 1 or 2]={p,parent,edge,x,y}
+    end
+    function panel:AnchorSelectionFrame()
+        box:SetPoint("TOPLEFT",self,"TOPLEFT",-30,0)
+        box:SetPoint("BOTTOMRIGHT",self,"BOTTOMRIGHT",0,0)
+    end
     local function sized(r,w)
         r.width=w
         function r:GetWidth() return self.width end
@@ -119,7 +131,7 @@ local function boot(saved, fault)
             titleHooks=titleHooks+1
             assert(titleHooks==1)
         else
-            assert(t==tracker and k=="AnchorBlock" or t==panel and k=="AddModule")
+            assert(t==tracker and k=="AnchorBlock" or t==panel and (k=="AddModule" or k=="AnchorSelectionFrame"))
         end
         local original=t[k]
         t[k]=function(...) original(...); fn(...) end
@@ -137,7 +149,7 @@ local function boot(saved, fault)
         GetQuestDifficultyColor=function(n) assert(n==30 or n==58); return {r=1,g=1,b=0} end,
         DUNGEON="Donjon",
         ELITE="Élite",
-        C_AddOns={GetAddOnMetadata=function(n,k) assert(n==name and k=="Version"); return "0.2.13" end},
+        C_AddOns={GetAddOnMetadata=function(n,k) assert(n==name and k=="Version"); return "0.2.14" end},
         CreateFrame=function(kind,...)
             local id,parent,template=...
             if parent==art then
@@ -198,7 +210,7 @@ local function boot(saved, fault)
     handler(frame,"ADDON_LOADED","Other")
     assert(registered and not get)
     handler(frame,"ADDON_LOADED",name)
-    assert(not registered and checkbox and ns.version=="0.2.13")
+    assert(not registered and checkbox and ns.version=="0.2.14")
     local colors=sliders["Use dungeon/elite title colors"]
     assert(colors and not sliders["Icon Position"] and env.MelotechQuestTrackerDB.iconPosition==nil)
     assert(not sliders["Background Transparency"] and env.MelotechQuestTrackerDB.transparency==nil)
@@ -212,8 +224,18 @@ local function boot(saved, fault)
         assert(saved.lastBlocked.action=="TestAction" and saved.lastBlocked.stack=="test stack")
         saved.lastBlocked=previous
         local width=sliders["Panel Width"]
+        panel:AnchorSelectionFrame()
+        panel:AnchorSelectionFrame()
         assert(width.get()==panel.width)
         local function checkWidth(w)
+            local _,_,_,x,y=box:GetPoint(1)
+            local _,_,_,r,b=box:GetPoint(2)
+            if get() then
+                assert(x-3==offsets.TOPLEFT and y+3==0)
+                assert(w+r+3==w+offsets.TOPRIGHT and b==0)
+            else
+                assert(x==-30 and y==0 and r==0 and b==0)
+            end
             assert(rods.alpha==(get() and 0 or .9) and rods.width==300)
             assert(pieces[1].TOPRIGHT==heading and pieces[1].BOTTOMRIGHT==heading)
             assert(pieces[2].TOPLEFT==heading and pieces[2].BOTTOMRIGHT==pieces[1])

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.14
+
+- Aligned the native Edit Mode selection with the tracker’s visible top and sides while retaining the full configured height.
+
 ## 0.2.13
 
 - Used Blizzard’s header image across All Objectives, kept its right-hand scrollwork at a fixed width and reduced the title’s left inset.

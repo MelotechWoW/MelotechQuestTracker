@@ -178,6 +178,30 @@ local function updateHeading(header)
     divider:Show()
 end
 
+-- WoW draws the blue selection rim three units outside its anchors.
+-- Keep both points on the tracker itself and preserve its full edit height.
+local selectionAdjusted=false
+local function alignSelection(panel)
+    local box=panel.Selection
+    if not box or InCombatLockdown() or (not db.enabled and not selectionAdjusted) then return end
+    if box:GetNumPoints()~=2 then return end
+    local a,parent,edge,x,y=box:GetPoint(1)
+    local b,other,corner,r,bottom=box:GetPoint(2)
+    if a~="TOPLEFT" or b~="BOTTOMRIGHT" or parent~=panel or other~=panel
+        or edge~=a or corner~=b or bottom~=0 then return end
+    local rim=3
+    local left,right=offsets.TOPLEFT+rim,offsets.TOPRIGHT-rim
+    if db.enabled and x==-30 and y==0 and r==0 then
+        box:SetPoint(a,panel,a,left,-rim)
+        box:SetPoint(b,panel,b,right,0)
+        selectionAdjusted=true
+    elseif not db.enabled and x==left and y==-rim and r==right then
+        box:SetPoint(a,panel,a,-30,0)
+        box:SetPoint(b,panel,b,0,0)
+        selectionAdjusted=false
+    end
+end
+
 local function updateBackground()
     local panel = ObjectiveTrackerFrame
     local art = panel and panel.NineSlice
@@ -186,6 +210,7 @@ local function updateBackground()
         loader:RegisterEvent("PLAYER_REGEN_ENABLED")
         return
     end
+    alignSelection(panel)
     updateHeading(panel.Header)
     for i=1,art:GetNumPoints() do
         local point,relative,edge,x,y = art:GetPoint(i)
@@ -275,6 +300,9 @@ local function apply()
         hooksecurefunc(tracker,"AnchorBlock",watchTitle)
         if ObjectiveTrackerFrame and ObjectiveTrackerFrame.AddModule then
             hooksecurefunc(ObjectiveTrackerFrame,"AddModule",updateWidth)
+        end
+        if ObjectiveTrackerFrame and ObjectiveTrackerFrame.AnchorSelectionFrame then
+            hooksecurefunc(ObjectiveTrackerFrame,"AnchorSelectionFrame",alignSelection)
         end
         hooksecurefunc(tracker,"EndLayout",function()
             if not ns.IsEnabled() then return end
