@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.2.13
+
+- Used Blizzard’s header image across All Objectives, kept its right-hand scrollwork at a fixed width and reduced the title’s left inset.
+
+## 0.2.12
+
+- Styled All Objectives with a full-width bronze header and fixed-size Blizzard scrollwork on the right. Kept the Quests header and collapse control unchanged.
+
+## 0.2.11
+
+- Changed red quest levels to #D53838.
+- Compensated for transparent space in the gold header artwork to keep the visible margins consistent across panel widths.
+
+## 0.2.10
+
+- Renamed the dungeon and elite title color setting. It defaults to off and keeps existing preferences.
+- Lightened red quest levels for readability.
+
+## 0.2.9
+
+- Brightened dungeon titles to light blue and changed elite titles to warm yellow.
+- Added a temporary local record of the latest blocked action attributed to this addon.
+
+## 0.2.8
+
+- Changed elite titles to silver, removed the added outline and restored the native level plus sign.
+
+## 0.2.7
+
+- Preview sky-blue dungeon titles and outlined gold elite titles in place of icons using the existing checkbox.
+
+## 0.2.6
+
+- Aligned dungeon and elite icons with level text. The gold elite icon replaces the redundant plus sign while icons are enabled.
+
+## 0.2.5
+
+- Replaced Icon Position with Use dungeon/elite icons, enabled by default. Both icons now sit beside the level at every panel width.
+- Increased line spacing for wrapped quest titles.
+
+## 0.2.5
+
+- Keep dungeon and elite icons beside the level when they would wrap onto a line of their own. Wider titles automatically return to the selected position when space allows.
+
 ## 0.2.3
 
 - Added Panel Width to resize the native tracker and its headers. WoW still handles quest wrapping and navigation.

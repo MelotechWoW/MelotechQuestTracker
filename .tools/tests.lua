@@ -2,7 +2,7 @@ local name = "MelotechQuestTracker"
 local toc = assert(io.open(name..".toc"))
 local manifest = toc:read("*a")
 toc:close()
-assert(manifest:match("## Version: 0%.2%.3") and manifest:match("## SavedVariables: "..name.."DB"))
+assert(manifest:match("## Version: 0%.2%.13") and manifest:match("## SavedVariables: "..name.."DB"))
 local _, entries = manifest:gsub("%.lua", "")
 assert(entries == 1 and manifest:find(name..".lua",1,true))
 
@@ -13,46 +13,32 @@ local function boot(saved, fault)
     local registered, checkbox, handler, created, get, set
 
     local combat,waiting=false,false
+    local listening=false
     function frame:RegisterEvent(e)
+        if e=="ADDON_ACTION_BLOCKED" then listening=true; return end
         if e=="PLAYER_REGEN_ENABLED" then waiting=true; return end
         assert(e=="ADDON_LOADED" and not registered); registered=true
     end
     function frame:UnregisterEvent(e)
+        if e=="ADDON_ACTION_BLOCKED" then listening=false; return end
         if e=="PLAYER_REGEN_ENABLED" then waiting=false; return end
         assert(e=="ADDON_LOADED" and registered); registered=false
     end
     function frame:SetScript(k,v) assert(k=="OnEvent" and not handler); handler=v end
     setmetatable(frame,strict)
     local function noop() end
-    local writes,points,reads=0,0,0
+    local writes=0
     local text={value="|cff40ff40[50] A New Quest|r",GetFont=function(s) return "native",s.size or 12,"" end,
-        GetSpacing=function() return 1 end,GetJustifyH=function() return "LEFT" end,GetJustifyV=function() return "TOP" end}
+        GetSpacing=function(s) return s.spacing or 1 end,SetSpacing=function(s,v) s.spacing=v end,GetJustifyH=function() return "LEFT" end,GetJustifyV=function() return "TOP" end}
     function text:GetText() return self.value end
     function text:GetWidth() return self.width or 240 end
     function text:SetText(v) writes=writes+1; self.value=v end
     local block={HeaderText=text,id=42}
-    function block:CreateTexture(_,kind)
-        assert(kind=="OVERLAY" and not self.marker)
-        self.marker={SetAtlas=function(s,atlas) s.atlas=atlas end,
-            SetSize=function(s,w,h) assert(w==h); s.side=w end,
-            ClearAllPoints=noop,
-            SetPoint=function(s,p,t,e,x,y)
-                assert(p=="LEFT" and t==text)
-                points=points+1
-                s.anchor,s.x,s.y=e,x,y
-            end,
-            Show=function(s) s.shown=true end,Hide=function(s) s.shown=false end}
-        return self.marker
-    end
+    function block:CreateTexture() error("Title preview must not create icons") end
     function block:CreateFontString(_,kind)
         assert(not self.layer and kind=="OVERLAY")
         self.layer={SetPoint=noop,SetMaxLines=noop,SetTextColor=noop,SetText=text.SetText,
-            GetStringHeight=function() return 12 end,
-            GetUnboundedStringWidth=function(s)
-                reads=reads+1
-                return s.value=="[51]" and 24 or s.value=="[51]    [51]" and 64 or 150
-            end,
-            SetFont=noop,SetJustifyH=noop,SetJustifyV=noop,SetSpacing=noop,
+            SetFont=function(s,_,size,flags) s.size,s.flags=size,flags end,SetJustifyH=noop,SetJustifyV=noop,SetSpacing=text.SetSpacing,
             Show=function(s) s.shown=true end,Hide=function(s) s.shown=false end}
         return self.layer
     end
@@ -65,10 +51,38 @@ local function boot(saved, fault)
         return r
     end
     local function section(r)
-        r.Header=sized({Background=sized({},274),Text=sized({},200)},260)
+        r.Header=sized({Background=sized({},300),Text=sized({},200)},260)
         return sized(r,260)
     end
     section(panel)
+    local heading=panel.Header
+    local label=heading.Text
+    label.x,label.y=7,0
+    function label:GetPoint() return "LEFT",heading,"LEFT",self.x,self.y end
+    function label:SetPoint(p,target,edge,x,y)
+        assert(not combat and p=="LEFT" and target==heading and edge=="LEFT")
+        self.x,self.y=x,y
+    end
+    local rods=heading.Background
+    rods.alpha=.9
+    function rods:GetAlpha() return self.alpha end
+    function rods:SetAlpha(a) assert(not combat); self.alpha=a end
+    function rods:GetAtlas() return "ui-questtracker-primary-objective-header" end
+    function rods:GetTexture() return 42 end
+    function rods:GetTexCoord() return .2,.1,.2,.5,.8,.1,.8,.5 end
+    function rods:GetHeight() return 40 end
+    local pieces={}
+    function heading:CreateTexture(_,layer)
+        assert(layer=="BACKGROUND" and #pieces<3)
+        local piece={Show=function(s) s.visible=true end,Hide=function(s) s.visible=false end,
+            SetColorTexture=function(s) assert(s==pieces[3]) end,SetHeight=noop,
+            SetTexture=function(_,id) assert(id==42) end,
+            SetTexCoord=function(s,l,r,t,b) s.l,s.r=l,r; assert(l>.2 and r<.8 and t>.1 and b<.5) end,
+            SetWidth=function(s,w) s.w=w end,
+            SetPoint=function(s,p,target) s[p]=target end}
+        pieces[#pieces+1]=piece
+        return piece
+    end
     panel.modules={section(tracker)}
     function panel:AddModule(m) table.insert(self.modules,m) end
     panel.NineSlice=art
@@ -116,17 +130,14 @@ local function boot(saved, fault)
 
         type=type, pairs=pairs, math=math, tonumber=tonumber, MelotechQuestTrackerDB=saved,
         QuestObjectiveTracker=tracker, ObjectiveTrackerFrame=panel,
+        C_Texture={GetAtlasInfo=function() return {leftTexCoord=.2,rightTexCoord=.8,topTexCoord=.1,bottomTexCoord=.5} end},
         InCombatLockdown=function() return combat end,
+        time=function() return 123 end,debugstack=function() return "test stack" end,
         hooksecurefunc=hook,
         GetQuestDifficultyColor=function(n) assert(n==30 or n==58); return {r=1,g=1,b=0} end,
         DUNGEON="Donjon",
         ELITE="Élite",
-        C_Texture={GetAtlasInfo=function(atlas) assert(atlas=="Dungeon" or atlas=="nameplates-icon-elite-gold"); return {} end},
-        CreateAtlasMarkup=function(atlas,w,h,x,y)
-            assert(w==(atlas=="Dungeon" and 18 or 15) and h==w and x==0 and y==(atlas=="Dungeon" and 3 or 2))
-            return "<"..atlas..">"
-        end,
-        C_AddOns={GetAddOnMetadata=function(n,k) assert(n==name and k=="Version"); return "0.2.3" end},
+        C_AddOns={GetAddOnMetadata=function(n,k) assert(n==name and k=="Version"); return "0.2.13" end},
         CreateFrame=function(kind,...)
             local id,parent,template=...
             if parent==art then
@@ -160,7 +171,11 @@ local function boot(saved, fault)
             RegisterVerticalLayoutCategory=function(t) assert(t=="Melotech Quest Tracker"); return category end,
             RegisterProxySetting=function(c,k,t,label,default,g,s)
                 if c==page then
-                    assert(t=="number")
+                    if label=="Use dungeon/elite title colors" then
+                        assert(t=="boolean" and default==false and k==name.."_useTitleColors")
+                    else
+                        assert(t=="number" and label=="Panel Width")
+                    end
                     sliders[label]={get=g,set=s}
                     return sliders[label]
                 end
@@ -169,7 +184,9 @@ local function boot(saved, fault)
                 get,set=g,s
                 return g
             end,
-            CreateCheckbox=function(c,b) assert(c==category and b==get and not checkbox); checkbox=true end,
+            CreateCheckbox=function(c,b)
+                if c==page then assert(b==sliders["Use dungeon/elite title colors"]); return end
+                assert(c==category and b==get and not checkbox); checkbox=true end,
             RegisterAddOnCategory=function(c) assert(c==category and checkbox and not registered) end
         },strict)
     }
@@ -181,17 +198,35 @@ local function boot(saved, fault)
     handler(frame,"ADDON_LOADED","Other")
     assert(registered and not get)
     handler(frame,"ADDON_LOADED",name)
-    assert(not registered and checkbox and ns.version=="0.2.3")
-    local pos=sliders["Icon Position"]
-    assert(pos.format(1)=="After Level" and pos.format(2)=="After Title")
+    assert(not registered and checkbox and ns.version=="0.2.13")
+    local colors=sliders["Use dungeon/elite title colors"]
+    assert(colors and not sliders["Icon Position"] and env.MelotechQuestTrackerDB.iconPosition==nil)
     assert(not sliders["Background Transparency"] and env.MelotechQuestTrackerDB.transparency==nil)
     if get() then
+        assert(listening)
+        local saved=env.MelotechQuestTrackerDB
+        local previous=saved.lastBlocked
+        handler(frame,"ADDON_ACTION_BLOCKED","Other","OtherAction")
+        assert(saved.lastBlocked==previous)
+        handler(frame,"ADDON_ACTION_BLOCKED",name,"TestAction")
+        assert(saved.lastBlocked.action=="TestAction" and saved.lastBlocked.stack=="test stack")
+        saved.lastBlocked=previous
         local width=sliders["Panel Width"]
         assert(width.get()==panel.width)
         local function checkWidth(w)
+            assert(rods.alpha==(get() and 0 or .9) and rods.width==300)
+            assert(pieces[1].TOPRIGHT==heading and pieces[1].BOTTOMRIGHT==heading)
+            assert(pieces[2].TOPLEFT==heading and pieces[2].BOTTOMRIGHT==pieces[1])
+            assert(pieces[1].w==117 and pieces[2].r==pieces[1].l)
+            assert(label.x==(get() and -9 or 7) and label.y==(get() and -1 or 0))
+            for _,piece in ipairs(pieces) do assert(piece.visible==get()) end
             for _,r in ipairs({panel,tracker,panel.modules[2]}) do
                 assert(r.width==w and r.Header.width==w)
-                assert(r.Header.Background.width==w+14 and r.Header.Text.width==w-60)
+                assert(r.Header.Text.width==w-60)
+                -- Visible spans estimated from the narrow and wide screenshots.
+                local visible=r.Header.Background.width*.91
+                local margin=(w+33-visible)/2
+                if r~=panel then assert(math.abs(margin-10)<.5) end
             end
         end
         checkWidth(width.get())
@@ -207,6 +242,10 @@ local function boot(saved, fault)
         combat=false
         handler(frame,"PLAYER_REGEN_ENABLED")
         checkWidth(600)
+        width.set(420)
+        checkWidth(420)
+        width.set(260)
+        checkWidth(260)
         width.set(220)
         checkWidth(220)
         assert(offsets.TOPLEFT==-19 and offsets.TOPRIGHT==14)
@@ -226,6 +265,9 @@ local function boot(saved, fault)
         assert(offsets.TOPLEFT==-30 and offsets.TOPRIGHT==5)
         checkWidth(260)
         assert(not border.shown)
+        assert(rods.alpha==.9)
+        for _,piece in ipairs(pieces) do assert(not piece.visible) end
+        assert(not listening)
         set(true)
         assert(border.shown)
         checkWidth(220)
@@ -241,81 +283,63 @@ local function boot(saved, fault)
             tracker:AnchorBlock(block)
             text:SetText(raw)
             local visible=text:GetText():gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
-            return #visible>32 and 24 or 12
+            return #visible>35 and 24+text:GetSpacing() or 12
         end
         local rise="[58] The Rise of the Machines (Dungeon)"
-        assert(measure(rise)==24)
+        assert(measure(rise)==25)
         text:SetText("")
         set(true)
+        measure("|cFFFF0000[60] Special Deliveries|r")
+        assert(text.value=="|cffd53838[60]|r |cffffffffSpecial Deliveries|r")
+        measure("|cffff8000[59] Orange|r")
+        assert(text.value=="|cffff8000[59]|r |cffffffffOrange|r")
+        colors.set(true)
         assert(tracker.dirty)
         tracker.dirty=false
-        assert(measure(rise)==12 and block.marker.shown)
+        assert(measure(rise)==12 and text.value:find("|cffa6deff",1,true))
         assert(measure(rise)==12 and titleHooks==1 and not tracker.dirty)
         tracker.refresh()
         assert(measure("|cffffff00[55] The Heart of the Mountain (Dungeon)|r")==12)
-        assert(measure("[58] A long quest title that really needs two lines (Dungeon)")==24)
+        assert(measure("[58] A long quest title that really needs two lines (Dungeon)")==27)
         set(false)
-        assert(tracker.dirty and measure(rise)==24 and text.value==rise)
+        assert(tracker.dirty and measure(rise)==25 and text.value==rise)
         for _,tag in ipairs({"Dungeon","Elite","Donjon","Élite"}) do
-            local atlas=(tag=="Dungeon" or tag=="Donjon") and "Dungeon" or "nameplates-icon-elite-gold"
+            local elite=tag=="Elite" or tag=="Élite"
             local original="|cffffff00[51] Secret of the Circle ("..tag..")|r"
             text.value=original
             set(true)
             tracker.refresh()
-            local label="|cffffff00[51]|r |cffffffffSecret of the Circle|r"
-            assert(text.value==label and block.marker.shown and block.marker.atlas==atlas)
-            assert(block.marker.anchor=="LEFT" and block.marker.x>150 and block.marker.y==0)
-            local function unchanged()
-                writes,points,reads=0,0,0
-                for i=1,100 do tracker.refresh() end
-                assert(writes==0 and points==0 and reads==0)
-            end
-            unchanged()
-            text.value=original
-            tracker.refresh()
-            assert(text.value==label and writes==1 and points==0)
-            text.width=160
-            pos.set(1); pos.set(1.5)
-            assert(block.marker.anchor=="TOPLEFT" and block.marker.shown and pos.get()==1)
-            local gap=text.value:match("%[51%]|r( +)|cffffffffSecret of the Circle|r$")
-            assert(gap and text.value==block.layer.value and block.marker.y==-6)
-            local side=atlas=="Dungeon" and 18 or 15
-            assert(block.marker.side==side)
-            assert(block.marker.x>24 and block.marker.x+side<24+#gap*4)
-            unchanged()
-            pos.set(2)
-            tracker.refresh()
-            assert(not block.marker.shown)
-            assert(text.value==label.." <"..atlas..">" and block.layer.value==label)
-            text.width=nil
-            tracker.refresh()
-            assert(text.value==label and block.marker.shown and block.marker.anchor=="LEFT")
+            local tint=elite and "|cffffdf55" or "|cffa6deff"
+            local label="|cffffff00[51]|r "..tint.."Secret of the Circle|r"
+            assert(text.value==label and block.layer.value==label)
+            assert(block.layer.flags=="")
+            assert(text:GetSpacing()==3 and block.layer.spacing==3)
+            writes=0
+            for i=1,100 do tracker.refresh() end
+            assert(writes==0)
+            colors.set(false)
+            assert(text.value=="|cffffff00[51]|r |cffffffffSecret of the Circle ("..tag..")|r")
+            assert(block.layer.flags=="")
+            colors.set(true)
+            assert(text.value==label)
             text.size=16
             tracker.refresh()
-            assert(block.marker.side==(atlas=="Dungeon" and 24 or 20))
+            assert(block.layer.size==16 and text.value==label)
             text.size=nil
-            tracker.refresh()
-            assert(block.marker.side==side)
-            assert(not text.value:find("|ADungeon:",1,true))
-            local lookup=env.C_Texture.GetAtlasInfo
-            block.id=block.id+1
-            text.value=original
-            env.C_Texture.GetAtlasInfo=function() return nil end
-            tracker.refresh()
-            assert(text.value:find("("..tag..")",1,true))
-            assert(not block.marker.shown)
-            env.C_Texture.GetAtlasInfo=lookup
             set(false)
             assert(text.value==original and not block.layer.shown)
         end
         set(true)
         text.value="[30+] Elite Quest (Elite)"
         tracker.refresh()
-        assert(text.value=="|cffffff00[30+]|r |cffffffffElite Quest|r")
-        assert(block.marker.shown and block.marker.atlas=="nameplates-icon-elite-gold")
+        assert(text.value=="|cffffff00[30+]|r |cffffdf55Elite Quest|r" and block.layer.flags=="")
+        colors.set(false)
+        assert(text.value=="|cffffff00[30+]|r |cffffffffElite Quest (Elite)|r")
+        colors.set(true)
         tracker.active=false
         tracker.refresh()
-        assert(not block.layer.shown and not block.marker.shown and text.value=="[30+] Elite Quest (Elite)")
+        assert(not block.layer.shown and text.value=="[30+] Elite Quest (Elite)")
+        assert(text:GetSpacing()==1)
         tracker.active=true
         tracker.refresh()
         text.value="Other owner"
@@ -323,12 +347,19 @@ local function boot(saved, fault)
         assert(text.value=="Other owner" and not block.layer.shown)
     else
         assert(not tracker.refresh and not block.layer)
+        assert(not listening)
         assert(moves==0 and not border)
     end
     if fault then fault(env,frame) end
     return env.MelotechQuestTrackerDB,get,set
 end
 
+assert(boot({enabled=false}).useTitleColors==false)
+for _,value in ipairs({true,false}) do
+    local migrated=boot({enabled=false,useIcons=value,iconPosition=2})
+    assert(migrated.useTitleColors==value and migrated.useIcons==nil)
+    assert(boot(migrated).useTitleColors==value)
+end
 local db,get,set=boot()
 assert(get()==true)
 set(false); set(false); set("true")

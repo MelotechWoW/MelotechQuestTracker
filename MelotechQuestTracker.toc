@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Melotech: Quest Tracker
 ## Author: Melotech
-## Version: 0.2.3
+## Version: 0.2.13
 ## SavedVariables: MelotechQuestTrackerDB
 ## IconTexture: Interface\AddOns\MelotechQuestTracker\MelotechSmall.tga
 

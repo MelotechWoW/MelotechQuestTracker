@@ -14,10 +14,10 @@ local function style(block)
     if not current or current == "" then return end
     local state = rows[text]
     local font,size,flags = text:GetFont()
-    local width,spacing = text:GetWidth(),text:GetSpacing()
+    local spacing = text:GetSpacing()
     local h,v = text:GetJustifyH(),text:GetJustifyV()
     if state and state.applied and (current==state.applied or current==state.original)
-        and state.id==block.id and state.position==db.iconPosition and state.width==width
+        and state.id==block.id and state.colors==db.useTitleColors
         and state.font==font and state.size==size and state.flags==flags
         and state.spacing==spacing and state.h==h and state.v==v then
         if current~=state.applied then text:SetText(state.applied) end
@@ -32,16 +32,19 @@ local function style(block)
         local c = GetQuestDifficultyColor(tonumber(level:match("%d+")))
         color = ("|cff%02x%02x%02x"):format(math.floor(c.r*255+.5),math.floor(c.g*255+.5),math.floor(c.b*255+.5))
     end
-    local name, tag = title:match("^(.+)%s+%(([^()]+)%)%s*$")
-    local atlas
-    if tag and (tag == "Dungeon" or tag == DUNGEON) then
-        atlas = "Dungeon"
-    elseif tag and (tag == "Elite" or tag == ELITE) then
-        atlas = "nameplates-icon-elite-gold"
+    -- Lift only the red difficulty tier against dark or translucent backgrounds.
+    if color:lower():match("^|cffff[01]%x[01]%x$") or color=="|cnRED_FONT_COLOR:" then
+        color="|cffd53838"
     end
-    if atlas and not C_Texture.GetAtlasInfo(atlas) then atlas = nil end
-    if atlas then title = name end
-    local prefix,body = color..level.."|r","|cffffffff"..title.."|r"
+    local tint = "|cffffffff"
+    if db.useTitleColors then
+        local base,tag = title:match("^(.+)%s+%(([^()]+)%)%s*$")
+        if tag and (tag=="Dungeon" or tag==DUNGEON) then
+            title,tint = base,"|cffa6deff"
+        elseif tag and (tag=="Elite" or tag==ELITE) then
+            title,tint = base,"|cffffdf55"
+        end
+    end
     if not state then
         local layer = block:CreateFontString(nil,"OVERLAY")
         layer:SetPoint("TOPLEFT",text,"TOPLEFT",.55,0)
@@ -51,49 +54,21 @@ local function style(block)
         state = {layer=layer}
         rows[text] = state
     end
+    -- Apply leading to both passes before WoW measures a wrapped title.
+    if spacing~=state.spacing then state.nativeSpacing=spacing end
+    local leading = math.max(state.nativeSpacing,math.floor(size*.22+.5))
+    if spacing~=leading then text:SetSpacing(leading) end
     local layer = state.layer
     layer:SetFont(font,size,flags)
     layer:SetJustifyH(h)
     layer:SetJustifyV(v)
-    layer:SetSpacing(spacing)
+    layer:SetSpacing(leading)
     layer:Show()
-    local applied = prefix.." "..body
-    if atlas then
-        local side = math.floor(size*(atlas=="Dungeon" and 1.5 or 1.25)+.5)
-        -- Measure only what precedes the marker. Keep oversized artwork out
-        -- of the line box so it cannot move the objectives below the title.
-        local first = db.iconPosition==1
-        layer:SetText(first and level or applied)
-        local x = layer:GetUnboundedStringWidth()
-        local y = first and -layer:GetStringHeight()/2 or 0
-        if first then
-            layer:SetText(level.."    "..level)
-            local space = math.max(1,(layer:GetUnboundedStringWidth()-2*x)/4)
-            local count = math.ceil((side+size*.6)/space)
-            x = x+(count*space-side)/2
-            applied = prefix..(" "):rep(count)..body
-            layer:SetText(applied)
-        else
-            x = x+size*.3
-        end
-        if first or x+side<=width then
-            local marker = state.marker or block:CreateTexture(nil,"OVERLAY")
-            state.marker = marker
-            marker:SetAtlas(atlas)
-            marker:SetSize(side,side)
-            marker:SetPoint("LEFT",text,first and "TOPLEFT" or "LEFT",x,y)
-            marker:Show()
-        else
-            applied = applied.." "..CreateAtlasMarkup(atlas,side,side,0,math.floor((side-size)/2+.5))
-            if state.marker then state.marker:Hide() end
-        end
-    else
-        layer:SetText(applied)
-        if state.marker then state.marker:Hide() end
-    end
-    state.id,state.position,state.width = block.id,db.iconPosition,width
+    local applied = color..level.."|r "..tint..title.."|r"
+    layer:SetText(applied)
+    state.id,state.colors = block.id,db.useTitleColors
     state.font,state.size,state.flags = font,size,flags
-    state.spacing,state.h,state.v = spacing,h,v
+    state.spacing,state.h,state.v = leading,h,v
     state.original, state.applied = raw, applied
     if current ~= applied then text:SetText(applied) end
     return state
@@ -125,8 +100,9 @@ local function refresh()
         if state.used then
             state.used = nil
         elseif state.applied then
+            if text:GetSpacing()==state.spacing then text:SetSpacing(state.nativeSpacing) end
+            state.spacing=nil
             state.layer:Hide()
-            if state.marker then state.marker:Hide() end
             if text:GetText()==state.applied then
                 state.restoring=true
                 text:SetText(state.original)
@@ -141,6 +117,67 @@ end
 local offsets = { TOPLEFT=-19, TOPRIGHT=14 }
 local original = {}
 local border
+local strip,scroll,divider,originalAlpha,labelX,labelY
+local function updateHeading(header)
+    local art = header and header.Background
+    if not art then return end
+    local label = header.Text
+    if not db.enabled then
+        if not strip then return end
+        strip:Hide()
+        scroll:Hide()
+        divider:Hide()
+        if originalAlpha and art:GetAlpha()==0 then art:SetAlpha(originalAlpha) end
+        if labelX then
+            local _,_,_,x,y=label:GetPoint(1)
+            if x==offsets.TOPLEFT+10 and y==-1 then label:SetPoint("LEFT",header,"LEFT",labelX,labelY) end
+        end
+        originalAlpha,labelX,labelY=nil,nil,nil
+        return
+    end
+    if not strip then
+        -- Use the native image between the rods. Stretch only the plain left
+        -- portion, keeping the right scrollwork at a constant width.
+        local atlas = art:GetAtlas()
+        local info = atlas and C_Texture.GetAtlasInfo(atlas)
+        local l,t,_,b,r=art:GetTexCoord()
+        if info then
+            l,r,t,b=info.leftTexCoord,info.rightTexCoord,info.topTexCoord,info.bottomTexCoord
+        end
+        local file = art:GetTexture() or (info and info.file)
+        if not file or art:GetHeight()<=0 then return end
+        local mid,dy=(t+b)/2,(b-t)*11/art:GetHeight()
+        local function slice(a,z)
+            local part=header:CreateTexture(nil,"BACKGROUND",nil,-1)
+            part:SetTexture(file)
+            part:SetTexCoord(l+(r-l)*a,l+(r-l)*z,mid-dy,mid+dy)
+            return part
+        end
+        scroll=slice(.56,.95)
+        scroll:SetWidth(art:GetWidth()*.39)
+        scroll:SetPoint("TOPRIGHT",header,"TOPRIGHT",offsets.TOPRIGHT-2,-2)
+        scroll:SetPoint("BOTTOMRIGHT",header,"BOTTOMRIGHT",offsets.TOPRIGHT-2,0)
+        strip=slice(.05,.56)
+        strip:SetPoint("TOPLEFT",header,"TOPLEFT",offsets.TOPLEFT+2,-2)
+        strip:SetPoint("BOTTOMRIGHT",scroll,"BOTTOMLEFT")
+        divider=header:CreateTexture(nil,"BACKGROUND")
+        divider:SetColorTexture(.55,.48,.36,.55)
+        divider:SetHeight(1)
+        divider:SetPoint("BOTTOMLEFT",strip,"BOTTOMLEFT")
+        divider:SetPoint("BOTTOMRIGHT",scroll,"BOTTOMRIGHT")
+    end
+    local point,parent,edge,x,y=label:GetPoint(1)
+    if not labelX and point=="LEFT" and parent==header and edge=="LEFT" then
+        labelX,labelY=x,y
+        label:SetPoint("LEFT",header,"LEFT",offsets.TOPLEFT+10,-1)
+    end
+    originalAlpha=originalAlpha or art:GetAlpha()
+    art:SetAlpha(0)
+    strip:Show()
+    scroll:Show()
+    divider:Show()
+end
+
 local function updateBackground()
     local panel = ObjectiveTrackerFrame
     local art = panel and panel.NineSlice
@@ -149,6 +186,7 @@ local function updateBackground()
         loader:RegisterEvent("PLAYER_REGEN_ENABLED")
         return
     end
+    updateHeading(panel.Header)
     for i=1,art:GetNumPoints() do
         local point,relative,edge,x,y = art:GetPoint(i)
         local offset = offsets[point]
@@ -195,7 +233,9 @@ local function resizeSection(section,delta)
     local header = section.Header
     if header then
         resize(header,delta)
-        resize(header.Background,delta)
+        -- About 10/11 of the header texture is visible between the gold tips.
+        -- Scale the width change only, preserving the native side margins.
+        if section~=ObjectiveTrackerFrame then resize(header.Background,delta*1.1) end
         resize(header.Text,delta)
     end
 end
@@ -224,6 +264,11 @@ local function updateWidth()
 end
 
 local function apply()
+    if db.enabled then
+        loader:RegisterEvent("ADDON_ACTION_BLOCKED")
+    else
+        loader:UnregisterEvent("ADDON_ACTION_BLOCKED")
+    end
     if not tracker and ns.IsEnabled() then
         tracker = QuestObjectiveTracker
         if not tracker then loader:RegisterEvent("ADDON_LOADED"); return end
@@ -273,23 +318,28 @@ local function registerPanel(category)
     range:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right,tostring)
     Settings.CreateSlider(page,width,range)
 
-    if db.iconPosition~=1 then db.iconPosition=2 end
-    local function get() return db.iconPosition end
-    local function set(v)
-        if (v~=1 and v~=2) or v==db.iconPosition then return end
-        db.iconPosition=v
+    db.iconPosition=nil
+    if type(db.useTitleColors)~="boolean" then db.useTitleColors=db.useIcons==true end
+    db.useIcons=nil
+    local function setTitleColors(v)
+        if type(v)~="boolean" or v==db.useTitleColors then return end
+        db.useTitleColors=v
         if tracker and db.enabled then refresh(); tracker:MarkDirty() end
     end
-    local setting = Settings.RegisterProxySetting(page,name.."_iconPosition",
-        Settings.VarType.Number,"Icon Position",2,get,set)
-    local options = Settings.CreateSliderOptions(1,2,1)
-    options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right,
-        function(v) return v==1 and "After Level" or "After Title" end)
-    Settings.CreateSlider(page,setting,options)
+    local titleColors = Settings.RegisterProxySetting(page,name.."_useTitleColors",
+        Settings.VarType.Boolean,"Use dungeon/elite title colors",false,function() return db.useTitleColors end,setTitleColors)
+    Settings.CreateCheckbox(page,titleColors)
 end
 
 loader:RegisterEvent("ADDON_LOADED")
-loader:SetScript("OnEvent", function(self, event, addon)
+loader:SetScript("OnEvent", function(self, event, addon, action)
+    if event=="ADDON_ACTION_BLOCKED" then
+        -- Development diagnostic: keep only this addon's most recent failure.
+        if addon==name and db.enabled then
+            db.lastBlocked={version=ns.version,action=action,time=time(),stack=debugstack(2,12,0)}
+        end
+        return
+    end
     if event=="PLAYER_REGEN_ENABLED" then
         self:UnregisterEvent(event)
         updateWidth()

@@ -4,6 +4,6 @@ Tracked quests keep their difficulty color on the bracketed level and display th
 
 Under **Panel**, set **Panel Width** from 220 to 600. Choose 260 to restore the native width. Changes made in combat apply when combat ends.
 
-Choose **After Level** or **After Title** for WoW’s dungeon and elite icons. The addon balances the native background’s side margins. Adjust opacity in WoW’s **Edit Mode > Objective Tracker**.
+**Use dungeon/elite title colors** is off by default. Turn it on for light blue dungeon titles and warm yellow elite titles in place of WoW’s text labels. Adjust background opacity in WoW’s **Edit Mode > Objective Tracker**.
 
 See the [license](LICENSE) and [branding terms](BRANDING.md).
