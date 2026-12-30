@@ -1,0 +1,5 @@
+MelotechQuestTracker.toc
+MelotechQuestTracker.lua
+MelotechSmall.tga
+LICENSE
+BRANDING.md
