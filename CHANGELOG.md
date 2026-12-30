@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2
+
+- Added a bronze border and corners matching Melotech Minimap. The border follows the native background’s size and opacity.
+
+## 0.2.1
+
+- Format quest titles before WoW measures them so a dungeon or elite tag replaced by an icon no longer reserves an extra line.
+
 ## 0.2.0
 
 - Styled native quest titles in bold white with difficulty-colored levels.

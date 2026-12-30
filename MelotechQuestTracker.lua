@@ -20,9 +20,8 @@ local function style(block)
         and state.id==block.id and state.position==db.iconPosition and state.width==width
         and state.font==font and state.size==size and state.flags==flags
         and state.spacing==spacing and state.h==h and state.v==v then
-        state.used = true
         if current~=state.applied then text:SetText(state.applied) end
-        return
+        return state
     end
     local raw = state and current == state.applied and state.original or current
     local plain = raw:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:]+:", ""):gsub("|r", "")
@@ -95,19 +94,44 @@ local function style(block)
     state.id,state.position,state.width = block.id,db.iconPosition,width
     state.font,state.size,state.flags = font,size,flags
     state.spacing,state.h,state.v = spacing,h,v
-    state.used, state.original, state.applied = true, raw, applied
+    state.original, state.applied = raw, applied
     if current ~= applied then text:SetText(applied) end
+    return state
+end
+
+-- WoW anchors each pooled block before SetStringText calls SetText then
+-- GetHeight. Finish formatting inside that window, including on first use.
+local watched = {}
+local function watchTitle(_,block)
+    local text = block.HeaderText
+    if not db.enabled or not text or watched[text] then return end
+    watched[text] = true
+    hooksecurefunc(text,"SetText",function(_,value)
+        if not db.enabled or not value or value=="" then return end
+        local state = rows[text]
+        if state and (state.restoring or value==state.applied) then return end
+        style(block)
+    end)
+end
+
+local function activeRow(block)
+    local state = style(block)
+    if state then state.used = true end
 end
 
 local function refresh()
-    if ns.IsEnabled() then tracker:EnumerateActiveBlocks(style) end
+    if ns.IsEnabled() then tracker:EnumerateActiveBlocks(activeRow) end
     for text,state in pairs(rows) do
         if state.used then
             state.used = nil
         elseif state.applied then
             state.layer:Hide()
             if state.marker then state.marker:Hide() end
-            if text:GetText()==state.applied then text:SetText(state.original) end
+            if text:GetText()==state.applied then
+                state.restoring=true
+                text:SetText(state.original)
+                state.restoring=nil
+            end
             state.original,state.applied=nil,nil
         end
     end
@@ -116,6 +140,7 @@ end
 -- Preserve Blizzard's bottom anchor, opacity and gamepad footer attachment.
 local offsets = { TOPLEFT=-19, TOPRIGHT=14 }
 local original = {}
+local border
 local function updateBackground()
     local panel = ObjectiveTrackerFrame
     local art = panel and panel.NineSlice
@@ -136,19 +161,36 @@ local function updateBackground()
             end
         end
     end
-    if not db.enabled then original = {} end
+    -- Inherit the native background's visibility, dimensions and opacity.
+    if db.enabled then
+        if not border then
+            border = CreateFrame("Frame",nil,art,"BackdropTemplate")
+            border:SetAllPoints(art)
+            border:SetBackdrop({edgeFile=[[Interface\Tooltips\UI-Tooltip-Border]],edgeSize=9})
+            border:SetBackdropBorderColor(.55,.48,.36,1)
+        end
+        border:Show()
+    else
+        if border then border:Hide() end
+        original = {}
+    end
 end
 
 local function apply()
     if not tracker and ns.IsEnabled() then
         tracker = QuestObjectiveTracker
         if not tracker then loader:RegisterEvent("ADDON_LOADED"); return end
+        hooksecurefunc(tracker,"AnchorBlock",watchTitle)
         hooksecurefunc(tracker,"EndLayout",function()
             if not ns.IsEnabled() then return end
             refresh()
         end)
     end
-    if tracker then updateBackground(); refresh() end
+    if tracker then
+        updateBackground()
+        refresh()
+        tracker:MarkDirty()
+    end
 end
 
 local function registerPanel(category)
@@ -170,7 +212,7 @@ local function registerPanel(category)
     local function set(v)
         if (v~=1 and v~=2) or v==db.iconPosition then return end
         db.iconPosition=v
-        if tracker and db.enabled then refresh() end
+        if tracker and db.enabled then refresh(); tracker:MarkDirty() end
     end
     local setting = Settings.RegisterProxySetting(page,name.."_iconPosition",
         Settings.VarType.Number,"Icon Position",2,get,set)

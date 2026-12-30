@@ -2,7 +2,7 @@ local name = "MelotechQuestTracker"
 local toc = assert(io.open(name..".toc"))
 local manifest = toc:read("*a")
 toc:close()
-assert(manifest:match("## Version: 0%.2%.0") and manifest:match("## SavedVariables: "..name.."DB"))
+assert(manifest:match("## Version: 0%.2%.2") and manifest:match("## SavedVariables: "..name.."DB"))
 local _, entries = manifest:gsub("%.lua", "")
 assert(entries == 1 and manifest:find(name..".lua",1,true))
 
@@ -79,13 +79,32 @@ local function boot(saved, fault)
     local page, sliders = {}, {}
     function tracker:CreateTexture() error("WoW owns the tracker background") end
     function tracker:EnumerateActiveBlocks(fn) if self.active then fn(block) end end
+    function tracker:MarkDirty() self.dirty=true end
+    function tracker:AnchorBlock(b) assert(b==block) end
+    local titleHooks=0
+    local function hook(t,k,fn)
+        if t==tracker and k=="EndLayout" then
+            assert(not tracker.refresh)
+            tracker.refresh=fn
+            return
+        end
+        if t==text and k=="SetText" then
+            titleHooks=titleHooks+1
+            assert(titleHooks==1)
+        else
+            assert(t==tracker and k=="AnchorBlock")
+        end
+        local original=t[k]
+        t[k]=function(...) original(...); fn(...) end
+    end
+    local border
     local env = {
 
         type=type, pairs=pairs, math=math, tonumber=tonumber, MelotechQuestTrackerDB=saved,
         QuestObjectiveTracker=tracker, ObjectiveTrackerFrame=panel,
         InCombatLockdown=function() return combat end,
-        hooksecurefunc=function(t,k,fn) assert(t==tracker and k=="EndLayout" and not tracker.refresh); tracker.refresh=fn end,
-        GetQuestDifficultyColor=function(n) assert(n==30); return {r=1,g=1,b=0} end,
+        hooksecurefunc=hook,
+        GetQuestDifficultyColor=function(n) assert(n==30 or n==58); return {r=1,g=1,b=0} end,
         DUNGEON="Donjon",
         ELITE="Élite",
         C_Texture={GetAtlasInfo=function(atlas) assert(atlas=="Dungeon" or atlas=="nameplates-icon-elite-gold"); return {} end},
@@ -93,8 +112,21 @@ local function boot(saved, fault)
             assert(w==(atlas=="Dungeon" and 18 or 15) and h==w and x==0 and y==(atlas=="Dungeon" and 3 or 2))
             return "<"..atlas..">"
         end,
-        C_AddOns={GetAddOnMetadata=function(n,k) assert(n==name and k=="Version"); return "0.2.0" end},
+        C_AddOns={GetAddOnMetadata=function(n,k) assert(n==name and k=="Version"); return "0.2.2" end},
         CreateFrame=function(kind,...)
+            local id,parent,template=...
+            if parent==art then
+                assert(not border and kind=="Frame" and not id and template=="BackdropTemplate")
+                border={
+                    SetAllPoints=function(_,target) assert(target==art) end,
+                    SetBackdrop=function(_,b)
+                        assert(not b.bgFile and b.edgeSize==9 and b.edgeFile==[[Interface\Tooltips\UI-Tooltip-Border]])
+                    end,
+                    SetBackdropBorderColor=function(_,r,g,b,a) assert(r==.55 and g==.48 and b==.36 and a==1) end,
+                    Show=function(s) s.shown=true end,Hide=function(s) s.shown=false end,
+                }
+                return border
+            end
             assert(kind=="Frame" and not created and select("#",...)==0)
             created=true
             return frame
@@ -135,12 +167,13 @@ local function boot(saved, fault)
     handler(frame,"ADDON_LOADED","Other")
     assert(registered and not get)
     handler(frame,"ADDON_LOADED",name)
-    assert(not registered and checkbox and ns.version=="0.2.0")
+    assert(not registered and checkbox and ns.version=="0.2.2")
     local pos=sliders["Icon Position"]
     assert(pos.format(1)=="After Level" and pos.format(2)=="After Title")
     assert(not sliders["Background Transparency"] and env.MelotechQuestTrackerDB.transparency==nil)
     if get() then
         assert(offsets.TOPLEFT==-19 and offsets.TOPRIGHT==14)
+        assert(border.shown)
         tracker.refresh()
         assert(moves==2)
         combat=true
@@ -154,12 +187,34 @@ local function boot(saved, fault)
         assert(block.layer.shown and block.layer.value==text.value)
         set(false)
         assert(offsets.TOPLEFT==-30 and offsets.TOPRIGHT==5)
+        assert(not border.shown)
         set(true)
+        assert(border.shown)
         offsets.TOPRIGHT=8
         set(false)
         assert(offsets.TOPLEFT==-30 and offsets.TOPRIGHT==8)
         offsets.TOPRIGHT=5
         assert(text.value=="|cff40ff40[50] A New Quest|r" and not block.layer.shown)
+        -- Simulate Blizzard's SetStringText measurement before EndLayout.
+        local function measure(raw)
+            tracker:AnchorBlock(block)
+            text:SetText(raw)
+            local visible=text:GetText():gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+            return #visible>32 and 24 or 12
+        end
+        local rise="[58] The Rise of the Machines (Dungeon)"
+        assert(measure(rise)==24)
+        text:SetText("")
+        set(true)
+        assert(tracker.dirty)
+        tracker.dirty=false
+        assert(measure(rise)==12 and block.marker.shown)
+        assert(measure(rise)==12 and titleHooks==1 and not tracker.dirty)
+        tracker.refresh()
+        assert(measure("|cffffff00[55] The Heart of the Mountain (Dungeon)|r")==12)
+        assert(measure("[58] A long quest title that really needs two lines (Dungeon)")==24)
+        set(false)
+        assert(tracker.dirty and measure(rise)==24 and text.value==rise)
         for _,tag in ipairs({"Dungeon","Elite","Donjon","Élite"}) do
             local atlas=(tag=="Dungeon" or tag=="Donjon") and "Dungeon" or "nameplates-icon-elite-gold"
             local original="|cffffff00[51] Secret of the Circle ("..tag..")|r"
@@ -227,7 +282,7 @@ local function boot(saved, fault)
         assert(text.value=="Other owner" and not block.layer.shown)
     else
         assert(not tracker.refresh and not block.layer)
-        assert(moves==0)
+        assert(moves==0 and not border)
     end
     if fault then fault(env,frame) end
     return env.MelotechQuestTrackerDB,get,set
