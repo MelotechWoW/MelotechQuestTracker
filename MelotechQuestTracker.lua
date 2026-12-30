@@ -289,11 +289,6 @@ local function updateWidth()
 end
 
 local function apply()
-    if db.enabled then
-        loader:RegisterEvent("ADDON_ACTION_BLOCKED")
-    else
-        loader:UnregisterEvent("ADDON_ACTION_BLOCKED")
-    end
     if not tracker and ns.IsEnabled() then
         tracker = QuestObjectiveTracker
         if not tracker then loader:RegisterEvent("ADDON_LOADED"); return end
@@ -360,14 +355,7 @@ local function registerPanel(category)
 end
 
 loader:RegisterEvent("ADDON_LOADED")
-loader:SetScript("OnEvent", function(self, event, addon, action)
-    if event=="ADDON_ACTION_BLOCKED" then
-        -- Development diagnostic: keep only this addon's most recent failure.
-        if addon==name and db.enabled then
-            db.lastBlocked={version=ns.version,action=action,time=time(),stack=debugstack(2,12,0)}
-        end
-        return
-    end
+loader:SetScript("OnEvent", function(self, event, addon)
     if event=="PLAYER_REGEN_ENABLED" then
         self:UnregisterEvent(event)
         updateWidth()

@@ -2,25 +2,40 @@ local name = "MelotechQuestTracker"
 local toc = assert(io.open(name..".toc"))
 local manifest = toc:read("*a")
 toc:close()
-assert(manifest:match("## Version: 0%.2%.14") and manifest:match("## SavedVariables: "..name.."DB"))
+assert(manifest:match("## Version: 0%.2%.15") and manifest:match("## SavedVariables: "..name.."DB"))
 local _, entries = manifest:gsub("%.lua", "")
 assert(entries == 1 and manifest:find(name..".lua",1,true))
+local function read(path)
+    local f=assert(io.open(path,"rb"))
+    local data=f:read("*a")
+    f:close()
+    return data
+end
+local function normalized(path)
+    return (read(path):gsub("\r",""):gsub("%s+$",""))
+end
+local release=normalized("RELEASE.md")
+local version=assert(manifest:match("## Version: ([%d%.]+)"))
+assert(release:match("^## ([%d%.]+)\n")==version)
+assert(normalized("CHANGELOG.md"):find("# Changelog\n\n"..release.."\n\n## ",1,true)==1)
+assert(manifest:find("## Interface: 16001",1,true))
+local expected={name..".toc",name..".lua","MelotechSmall.tga","LICENSE","BRANDING.md"}
+assert(normalized(".tools/runtime.txt")==table.concat(expected,"\n"))
+for _,file in ipairs(expected) do assert(#read(file)>0) end
+assert(not read(name..".lua"):find("debugstack",1,true))
 
-local function boot(saved, fault)
+local function boot(saved, fault, workload, late)
     local function reject(_,key) error("unexpected "..key) end
     local strict = {__index=reject,__newindex=reject}
     local category, frame, ns = {}, {}, {}
     local registered, checkbox, handler, created, get, set
 
     local combat,waiting=false,false
-    local listening=false
     function frame:RegisterEvent(e)
-        if e=="ADDON_ACTION_BLOCKED" then listening=true; return end
         if e=="PLAYER_REGEN_ENABLED" then waiting=true; return end
         assert(e=="ADDON_LOADED" and not registered); registered=true
     end
     function frame:UnregisterEvent(e)
-        if e=="ADDON_ACTION_BLOCKED" then listening=false; return end
         if e=="PLAYER_REGEN_ENABLED" then waiting=false; return end
         assert(e=="ADDON_LOADED" and registered); registered=false
     end
@@ -119,7 +134,7 @@ local function boot(saved, fault)
     function tracker:CreateTexture() error("WoW owns the tracker background") end
     function tracker:EnumerateActiveBlocks(fn) if self.active then fn(block) end end
     function tracker:MarkDirty() self.dirty=true end
-    function tracker:AnchorBlock(b) assert(b==block) end
+    function tracker:AnchorBlock(b) assert(b==block or workload) end
     local titleHooks=0
     local function hook(t,k,fn)
         if t==tracker and k=="EndLayout" then
@@ -127,16 +142,18 @@ local function boot(saved, fault)
             tracker.refresh=fn
             return
         end
-        if t==text and k=="SetText" then
+        if k=="SetText" and (t==text or workload) then
             titleHooks=titleHooks+1
-            assert(titleHooks==1)
+            assert(titleHooks==1 or workload)
         else
             assert(t==tracker and k=="AnchorBlock" or t==panel and (k=="AddModule" or k=="AnchorSelectionFrame"))
         end
         local original=t[k]
         t[k]=function(...) original(...); fn(...) end
     end
-    local border
+    local border,openPanel,opens
+    opens=0
+    function page:GetID() return 123 end
     local env = {
         ipairs=ipairs, tostring=tostring,
 
@@ -144,12 +161,11 @@ local function boot(saved, fault)
         QuestObjectiveTracker=tracker, ObjectiveTrackerFrame=panel,
         C_Texture={GetAtlasInfo=function() return {leftTexCoord=.2,rightTexCoord=.8,topTexCoord=.1,bottomTexCoord=.5} end},
         InCombatLockdown=function() return combat end,
-        time=function() return 123 end,debugstack=function() return "test stack" end,
         hooksecurefunc=hook,
         GetQuestDifficultyColor=function(n) assert(n==30 or n==58); return {r=1,g=1,b=0} end,
         DUNGEON="Donjon",
         ELITE="Élite",
-        C_AddOns={GetAddOnMetadata=function(n,k) assert(n==name and k=="Version"); return "0.2.14" end},
+        C_AddOns={GetAddOnMetadata=function(n,k) assert(n==name and k=="Version"); return "0.2.15" end},
         CreateFrame=function(kind,...)
             local id,parent,template=...
             if parent==art then
@@ -169,9 +185,12 @@ local function boot(saved, fault)
             return frame
         end,
         SmartNavigation=setmetatable({},strict),
+        C_QuestLog=setmetatable({},strict),
         CreateSecureDelegate=false, OPEN="Open", MinimalSliderWithSteppersMixin={Label={Right=1}},
-        CreateSettingsButtonInitializer=function(label) assert(label=="Panel"); return page end,
+        C_SettingsUtil=false,
+        CreateSettingsButtonInitializer=function(label,_,open) assert(label=="Panel"); openPanel=open; return page end,
         Settings=setmetatable({
+            OpenToCategory=function(id) assert(id==123 and not combat); opens=opens+1 end,
             VarType={Boolean="boolean",Number="number"},
             RegisterVerticalLayoutSubcategory=function(c,t) assert(c==category and t=="Panel"); return page end,
             RegisterInitializer=function(c,p) assert(c==category and p==page) end,
@@ -209,20 +228,30 @@ local function boot(saved, fault)
     setfenv(assert(loadfile(name..".lua")),env)(name,ns)
     handler(frame,"ADDON_LOADED","Other")
     assert(registered and not get)
+    if late then env.QuestObjectiveTracker=false end
     handler(frame,"ADDON_LOADED",name)
-    assert(not registered and checkbox and ns.version=="0.2.14")
+    if late then
+        assert(registered and checkbox and not tracker.refresh)
+        set(false)
+        assert(not registered)
+        set(true)
+        assert(registered)
+        env.QuestObjectiveTracker=tracker
+        handler(frame,"ADDON_LOADED","Blizzard_ObjectiveTracker")
+    end
+    assert(not registered and checkbox and ns.version=="0.2.15")
+    if workload then return workload(tracker,block,text,set) end
+    assert(opens==0)
+    combat=true
+    openPanel()
+    combat=false
+    assert(opens==0)
+    openPanel()
+    assert(opens==1)
     local colors=sliders["Use dungeon/elite title colors"]
     assert(colors and not sliders["Icon Position"] and env.MelotechQuestTrackerDB.iconPosition==nil)
     assert(not sliders["Background Transparency"] and env.MelotechQuestTrackerDB.transparency==nil)
     if get() then
-        assert(listening)
-        local saved=env.MelotechQuestTrackerDB
-        local previous=saved.lastBlocked
-        handler(frame,"ADDON_ACTION_BLOCKED","Other","OtherAction")
-        assert(saved.lastBlocked==previous)
-        handler(frame,"ADDON_ACTION_BLOCKED",name,"TestAction")
-        assert(saved.lastBlocked.action=="TestAction" and saved.lastBlocked.stack=="test stack")
-        saved.lastBlocked=previous
         local width=sliders["Panel Width"]
         panel:AnchorSelectionFrame()
         panel:AnchorSelectionFrame()
@@ -283,13 +312,19 @@ local function boot(saved, fault)
         assert(text.value=="|cff40ff40[50]|r |cffffffffA New Quest|r")
         tracker.refresh()
         assert(block.layer.shown and block.layer.value==text.value)
+        -- Passive layout and preview reads must not open a page or commit an option.
+        local w,c=width.get(),colors.get()
+        tracker.refresh()
+        assert(width.get()==w and colors.get()==c and opens==1)
         set(false)
         assert(offsets.TOPLEFT==-30 and offsets.TOPRIGHT==5)
         checkWidth(260)
         assert(not border.shown)
+        tracker.refresh()
+        panel:AnchorSelectionFrame()
+        assert(not block.layer.shown and not border.shown and opens==1,"incomplete cleanup")
         assert(rods.alpha==.9)
         for _,piece in ipairs(pieces) do assert(not piece.visible) end
-        assert(not listening)
         set(true)
         assert(border.shown)
         checkWidth(220)
@@ -364,18 +399,30 @@ local function boot(saved, fault)
         assert(text:GetSpacing()==1)
         tracker.active=true
         tracker.refresh()
+        -- Blizzard clears the title on release and can reuse the same row.
+        text:SetText("")
+        tracker.active=false
+        tracker.refresh()
+        assert(text.value=="" and not block.layer.shown and text:GetSpacing()==1)
+        block.id=43
+        tracker.active=true
+        text:SetText("|cff40ff40[50] Other Quest|r")
+        tracker.refresh()
+        assert(block.id==43 and titleHooks==1 and block.layer.shown)
+        assert(text.value=="|cff40ff40[50]|r |cffffffffOther Quest|r" and block.layer.value==text.value)
         text.value="Other owner"
         set(false); set(true)
         assert(text.value=="Other owner" and not block.layer.shown)
     else
         assert(not tracker.refresh and not block.layer)
-        assert(not listening)
         assert(moves==0 and not border)
     end
     if fault then fault(env,frame) end
     return env.MelotechQuestTrackerDB,get,set
 end
 
+if ...=="benchmark" then return boot end
+boot(nil,nil,nil,true)
 assert(boot({enabled=false}).useTitleColors==false)
 for _,value in ipairs({true,false}) do
     local migrated=boot({enabled=false,useIcons=value,iconPosition=2})
@@ -399,10 +446,12 @@ enable(true)
 assert(persisted.width==360)
 local previous={enabled=false,transparency=35,autoUntrack=true}
 assert(boot(previous)==previous and previous.enabled==false and previous.autoUntrack)
-for _,key in ipairs({"SetFocus","GetBindingAction","SetOverrideBinding","Menu"}) do
+for _,key in ipairs({"SetFocus","GetBindingAction","SetOverrideBinding","ClearOverrideBindings","Menu","GetCurrentButton"}) do
     local ok,err=pcall(boot,nil,function(env,frame)
         local value
-        if key=="SetFocus" then value=frame[key] else value=env[key] end
+        if key=="SetFocus" then value=frame[key]
+        elseif key=="GetCurrentButton" then value=env.SmartNavigation[key]
+        else value=env[key] end
     end)
     assert(not ok and err:find("unexpected "..key,1,true))
 end
