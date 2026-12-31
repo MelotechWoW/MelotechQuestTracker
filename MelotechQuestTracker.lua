@@ -89,13 +89,61 @@ local function watchTitle(_,block)
     end)
 end
 
+-- Keep the native hover highlight, outer glow and hit area at full size.
+local markerParts = {"Display","NormalTexture","PushedTexture"}
+local markers = {}
+-- Move the complete marker one UI unit down from WoW's title anchor.
+local function alignMarker(button, text, restore)
+    if button:GetNumPoints() ~= 1 then return end
+    local point, relative, edge, x, y = button:GetPoint(1)
+    if point=="TOPRIGHT" and relative==text and edge=="TOPLEFT" and y==(restore and 4 or 5) then
+        button:SetPoint(point, relative, edge, x, restore and 5 or 4)
+        return true
+    end
+end
+
 local function activeRow(block)
+    local button = block.poiButton
+    if button then
+        if alignMarker(button, block.HeaderText) then
+            markers[button] = {text=block.HeaderText}
+        end
+        if markers[button] then markers[button].used = true end
+        for _,key in ipairs(markerParts) do
+            local part = button[key]
+            if part then
+                local scale = part:GetScale()
+                local saved = markers[part]
+                if not saved then
+                    saved = {original=scale}
+                    markers[part] = saved
+                end
+                if scale==saved.original then
+                    part:SetScale(scale * .75)
+                    saved.applied = part:GetScale()
+                end
+                saved.used = true
+            end
+        end
+    end
     local state = style(block)
     if state then state.used = true end
 end
 
 local function refresh()
     if ns.IsEnabled() then tracker:EnumerateActiveBlocks(activeRow) end
+    for part,saved in pairs(markers) do
+        if saved.used then
+            saved.used = nil
+        else
+            if saved.text then
+                alignMarker(part, saved.text, true)
+            elseif part:GetScale()==saved.applied then
+                part:SetScale(saved.original)
+            end
+            markers[part] = nil
+        end
+    end
     for text,state in pairs(rows) do
         if state.used then
             state.used = nil

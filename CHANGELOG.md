@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.2
+
+Quest markers are 25% smaller and aligned with the level text while keeping their original click areas, highlights and glow.
+
 ## 1.0.0
 
 - Read bold quest titles with difficulty colors on the bracketed levels.

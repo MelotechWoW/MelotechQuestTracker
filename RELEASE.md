@@ -1,7 +1,3 @@
-## 1.0.0
+## 1.1.2
 
-- Read bold quest titles with difficulty colors on the bracketed levels.
-- Optionally highlight dungeon titles in light blue and elite titles in warm yellow.
-- Adjust the width of WoW’s native tracker from 220 to 600. The bronze border and Edit Mode selection follow the panel width.
-
-**Known issue** — A blocked-action warning was reported when untracking a quest from the context menu. The cause remains unconfirmed.
+Quest markers are 25% smaller and aligned with the level text while keeping their original click areas, highlights and glow.
