@@ -6,4 +6,6 @@ Under **Panel**, set **Panel Width** from 220 to 600. Choose 260 to restore the 
 
 **Use dungeon/elite title colors** is off by default. Turn it on for light blue dungeon titles and warm yellow elite titles in place of WoW’s text labels. Adjust background opacity in WoW’s **Edit Mode > Objective Tracker**.
 
+Click the question mark beside the quest count in **Map & Quest Log** to show only quests ready for turn-in. The button glows gold while filtering. Click again to clear the filter.
+
 See the [license](LICENSE) and [branding terms](BRANDING.md).

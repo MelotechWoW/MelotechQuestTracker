@@ -2,7 +2,7 @@ local name = "MelotechQuestTracker"
 local toc = assert(io.open(name..".toc"))
 local manifest = toc:read("*a")
 toc:close()
-assert(manifest:match("## Version: 1%.2%.7%s") and manifest:match("## SavedVariables: "..name.."DB"))
+assert(manifest:match("## Version: 1%.2%.0%s") and manifest:match("## SavedVariables: "..name.."DB"))
 local _, entries = manifest:gsub("%.lua", "")
 assert(entries == 1 and manifest:find(name..".lua",1,true))
 local function read(path)
@@ -137,6 +137,7 @@ local function boot(saved, fault, workload, late)
     function tracker:AnchorBlock(b) assert(b==block or workload) end
     local titleHooks=0
     local log={UpdateBackground=noop}
+    local count={}
     local function hook(t,k,fn)
         if t==tracker and k=="EndLayout" then
             assert(not tracker.refresh)
@@ -169,9 +170,26 @@ local function boot(saved, fault, workload, late)
         GetQuestDifficultyColor=function(n) assert(n==30 or n==58); return {r=1,g=1,b=0} end,
         DUNGEON="Donjon",
         ELITE="Élite",
-        C_AddOns={GetAddOnMetadata=function(n,k) assert(n==name and k=="Version"); return "1.2.7" end},
+        C_AddOns={GetAddOnMetadata=function(n,k) assert(n==name and k=="Version"); return "1.2.0" end},
         CreateFrame=function(kind,...)
             local id,parent,template=...
+            if parent==count then
+                assert(kind=="Button" and not count.button)
+                local function shown(s,v) s.visible=v end
+                count.button={SetSize=function(_,w,h) assert(w==20 and h==20) end,SetShown=shown,
+                    SetPoint=function(_,p,target,r,x,y) assert(p=="LEFT" and target==count and r==p and x==-2 and y==0) end,
+                    SetScript=function(s,event,fn)
+                        assert(event=="OnClick" or event=="OnEnter" or event=="OnLeave")
+                        s[event]=fn
+                    end,
+                    CreateTexture=function(s,_,layer)
+                        local part={SetPoint=noop,SetScale=function(_,v) assert(v==.625) end,SetShown=shown,Hide=function(t) shown(t,false) end,
+                            SetAtlas=function(t,atlas) t.atlas=atlas end}
+                        s[layer]=part
+                        return part
+                    end}
+                return count.button
+            end
             if parent==art then
                 assert(not border and kind=="Frame" and not id and template=="BackdropTemplate")
                 border={
@@ -190,7 +208,7 @@ local function boot(saved, fault, workload, late)
         end,
         SmartNavigation=setmetatable({},strict),
         C_QuestLog=setmetatable({},strict),
-        QuestScrollFrame=log,
+        QuestScrollFrame=log,QuestLogCount=count,
         CreateSecureDelegate=false, OPEN="Open", MinimalSliderWithSteppersMixin={Label={Right=1}},
         C_SettingsUtil=false,
         CreateSettingsButtonInitializer=function(label,_,open) assert(label=="Panel"); openPanel=open; return page end,
@@ -233,7 +251,7 @@ local function boot(saved, fault, workload, late)
     setfenv(assert(loadfile(name..".lua")),env)(name,ns)
     handler(frame,"ADDON_LOADED","Other")
     assert(registered and not get)
-    if late then env.QuestObjectiveTracker=false end
+    if late then env.QuestObjectiveTracker=false; env.QuestLogCount=false end
     handler(frame,"ADDON_LOADED",name)
     if late then
         assert(registered and checkbox and not tracker.refresh)
@@ -243,9 +261,12 @@ local function boot(saved, fault, workload, late)
         assert(registered)
         env.QuestObjectiveTracker=tracker
         handler(frame,"ADDON_LOADED","Blizzard_ObjectiveTracker")
+        assert(registered and not count.button)
+        env.QuestLogCount=count
+        handler(frame,"ADDON_LOADED","Blizzard_UIPanels_Game")
         assert(not registered and tracker.refresh and ns.SetReadyOnly)
     end
-    assert(not registered and checkbox and ns.version=="1.2.7")
+    assert(not registered and checkbox and ns.version=="1.2.0")
     if workload then return workload(tracker,block,text,set) end
     assert(opens==0)
     combat=true
@@ -500,7 +521,24 @@ boot(nil,function(env,_,filter,enable)
     end
     filter(false); filter("invalid")
     assert(layouts==0)
-    filter(true); filter(true)
+    local button=env.QuestLogCount.button
+    assert(button.visible and not button.glow.visible and button.circle.atlas=="UI-QuestPoi-QuestNumber")
+    assert(button.OVERLAY.atlas=="UI-QuestIcon-TurnIn-Normal")
+    local tip={
+        SetOwner=function(t,b,a) assert(b==button and a=="ANCHOR_NONE"); t.owner=b end,
+        SetPoint=function(_,p,b,r,x,y) assert(p=="TOPRIGHT" and b==button and r=="BOTTOMRIGHT" and x==0 and y<0) end,
+        IsOwned=function(t,b) return t.owner==b end,
+        Show=function(t) t.visible=true end,Hide=function(t) t.visible=false end,
+    }
+    rawset(env,"GameTooltip",tip)
+    rawset(env,"GameTooltip_SetTitle",function(t,v) assert(t==tip and v=="Ready for turn-in") end)
+    rawset(env,"GameTooltip_AddNormalLine",function(t,v) assert(t==tip and #v>0) end)
+    button:OnEnter()
+    assert(tip.visible and layouts==0)
+    button:OnLeave()
+    assert(not tip.visible)
+    button:OnClick(); filter(true)
+    assert(button.glow.visible and button.circle.atlas=="UI-QuestPoi-QuestNumber-SuperTracked")
     assert(layouts==1 and not a.hidden and b.hidden and line.hidden and pin.hidden and g.hidden)
     ready=4
     nativeRefresh()
@@ -511,11 +549,13 @@ boot(nil,function(env,_,filter,enable)
     collapsed=true
     nativeRefresh()
     assert(empty.hidden and not g.hidden)
-    filter(false); filter(false)
+    button:OnClick(); filter(false)
+    assert(not button.glow.visible and button.circle.atlas=="UI-QuestPoi-QuestNumber")
     assert(not a.hidden and layouts==2)
     filter(true)
     enable(false)
     assert(not a.hidden and layouts==4)
+    assert(not button.visible and not button.glow.visible)
     filter(true)
     assert(layouts==4)
 end)

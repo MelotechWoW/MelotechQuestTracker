@@ -338,7 +338,7 @@ end
 
 -- The native search predicate is private. Filter the rows it produced just
 -- before WoW's vertical layout, leaving search, tracking and map pins alone.
-local readyOnly, filterHooked, emptyLabel
+local readyOnly, filterHooked, emptyLabel, readyButton
 local suppressed = {}
 local function hideEntry(frame)
     if frame and frame:IsShown() then
@@ -399,6 +399,10 @@ end
 -- pooled button and gamepad setup from the addon.
 local function setReady(value)
     readyOnly = value
+    if readyButton then
+        readyButton.circle:SetAtlas(value and "UI-QuestPoi-QuestNumber-SuperTracked" or "UI-QuestPoi-QuestNumber",true)
+        readyButton.glow:SetShown(value)
+    end
     if value then
         filterLog(QuestScrollFrame)
     else
@@ -420,11 +424,46 @@ function ns.SetReadyOnly(value)
     setReady(value)
 end
 
+-- Use the free space before the right-aligned quest count. No menu changes.
+local function updateReadyButton()
+    if not readyButton and db.enabled and QuestLogCount then
+        local button = CreateFrame("Button",nil,QuestLogCount)
+        button:SetSize(20,20)
+        button:SetPoint("LEFT",QuestLogCount,"LEFT",-2,0)
+        local function artwork(layer,atlas)
+            local texture = button:CreateTexture(nil,layer)
+            texture:SetAtlas(atlas,true)
+            texture:SetScale(.625)
+            texture:SetPoint("CENTER")
+            return texture
+        end
+        button.glow = artwork("BACKGROUND","UI-QuestPoi-OuterGlow")
+        button.glow:Hide()
+        button.circle = artwork("ARTWORK","UI-QuestPoi-QuestNumber")
+        artwork("OVERLAY","UI-QuestIcon-TurnIn-Normal")
+        button:SetScript("OnClick",function() ns.SetReadyOnly(not readyOnly) end)
+        button:SetScript("OnEnter",function(self)
+            GameTooltip:SetOwner(self,"ANCHOR_NONE")
+            GameTooltip:SetPoint("TOPRIGHT",self,"BOTTOMRIGHT",0,-4)
+            GameTooltip_SetTitle(GameTooltip,"Ready for turn-in")
+            GameTooltip_AddNormalLine(GameTooltip,"Show only quests you can turn in. Click again to clear the filter.")
+            GameTooltip:Show()
+        end)
+        button:SetScript("OnLeave",function(self)
+            if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        end)
+        readyButton = button
+    end
+    if readyButton then readyButton:SetShown(db.enabled) end
+end
+
 local function apply()
     if not db.enabled and readyOnly then setReady(false) end
+    updateReadyButton()
+    if db.enabled and (not QuestObjectiveTracker or not readyButton) then loader:RegisterEvent("ADDON_LOADED") end
     if not tracker and ns.IsEnabled() then
         tracker = QuestObjectiveTracker
-        if not tracker then loader:RegisterEvent("ADDON_LOADED"); return end
+        if not tracker then return end
         hooksecurefunc(tracker,"AnchorBlock",watchTitle)
         if ObjectiveTrackerFrame and ObjectiveTrackerFrame.AddModule then
             hooksecurefunc(ObjectiveTrackerFrame,"AddModule",updateWidth)
@@ -496,7 +535,10 @@ loader:SetScript("OnEvent", function(self, event, addon)
         return
     end
     if ns.IsEnabled then
-        if QuestObjectiveTracker then self:UnregisterEvent(event); apply() end
+        if (not tracker and QuestObjectiveTracker) or (not readyButton and QuestLogCount) then
+            self:UnregisterEvent(event)
+            apply()
+        end
         return
     end
     if addon ~= name then return end
@@ -514,7 +556,7 @@ loader:SetScript("OnEvent", function(self, event, addon)
     local function setEnabled(value)
         if type(value) ~= "boolean" or value == db.enabled then return end
         db.enabled = value
-        if not value and not tracker then loader:UnregisterEvent("ADDON_LOADED") end
+        if not value and (not tracker or not readyButton) then loader:UnregisterEvent("ADDON_LOADED") end
         apply()
     end
 
