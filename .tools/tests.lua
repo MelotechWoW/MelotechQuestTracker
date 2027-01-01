@@ -2,7 +2,7 @@ local name = "MelotechQuestTracker"
 local toc = assert(io.open(name..".toc"))
 local manifest = toc:read("*a")
 toc:close()
-assert(manifest:match("## Version: 1%.1%.2%s") and manifest:match("## SavedVariables: "..name.."DB"))
+assert(manifest:match("## Version: 1%.2%.7%s") and manifest:match("## SavedVariables: "..name.."DB"))
 local _, entries = manifest:gsub("%.lua", "")
 assert(entries == 1 and manifest:find(name..".lua",1,true))
 local function read(path)
@@ -136,13 +136,16 @@ local function boot(saved, fault, workload, late)
     function tracker:MarkDirty() self.dirty=true end
     function tracker:AnchorBlock(b) assert(b==block or workload) end
     local titleHooks=0
+    local log={UpdateBackground=noop}
     local function hook(t,k,fn)
         if t==tracker and k=="EndLayout" then
             assert(not tracker.refresh)
             tracker.refresh=fn
             return
         end
-        if k=="SetText" and (t==text or workload) then
+        if t==log then
+            assert(k=="UpdateBackground" and t[k]==noop)
+        elseif k=="SetText" and (t==text or workload) then
             titleHooks=titleHooks+1
             assert(titleHooks==1 or workload)
         else
@@ -155,6 +158,7 @@ local function boot(saved, fault, workload, late)
     opens=0
     function page:GetID() return 123 end
     local env = {
+        wipe=function(t) for key in pairs(t) do t[key]=nil end end,
         ipairs=ipairs, tostring=tostring,
 
         type=type, pairs=pairs, math=math, tonumber=tonumber, MelotechQuestTrackerDB=saved,
@@ -165,7 +169,7 @@ local function boot(saved, fault, workload, late)
         GetQuestDifficultyColor=function(n) assert(n==30 or n==58); return {r=1,g=1,b=0} end,
         DUNGEON="Donjon",
         ELITE="Élite",
-        C_AddOns={GetAddOnMetadata=function(n,k) assert(n==name and k=="Version"); return "1.1.2" end},
+        C_AddOns={GetAddOnMetadata=function(n,k) assert(n==name and k=="Version"); return "1.2.7" end},
         CreateFrame=function(kind,...)
             local id,parent,template=...
             if parent==art then
@@ -186,6 +190,7 @@ local function boot(saved, fault, workload, late)
         end,
         SmartNavigation=setmetatable({},strict),
         C_QuestLog=setmetatable({},strict),
+        QuestScrollFrame=log,
         CreateSecureDelegate=false, OPEN="Open", MinimalSliderWithSteppersMixin={Label={Right=1}},
         C_SettingsUtil=false,
         CreateSettingsButtonInitializer=function(label,_,open) assert(label=="Panel"); openPanel=open; return page end,
@@ -238,8 +243,9 @@ local function boot(saved, fault, workload, late)
         assert(registered)
         env.QuestObjectiveTracker=tracker
         handler(frame,"ADDON_LOADED","Blizzard_ObjectiveTracker")
+        assert(not registered and tracker.refresh and ns.SetReadyOnly)
     end
-    assert(not registered and checkbox and ns.version=="1.1.2")
+    assert(not registered and checkbox and ns.version=="1.2.7")
     if workload then return workload(tracker,block,text,set) end
     assert(opens==0)
     combat=true
@@ -453,11 +459,66 @@ local function boot(saved, fault, workload, late)
         assert(not tracker.refresh and not block.layer)
         assert(moves==0 and not border)
     end
-    if fault then fault(env,frame) end
+    if fault then fault(env,frame,ns.SetReadyOnly,set) end
     return env.MelotechQuestTrackerDB,get,set
 end
 
 if ...=="benchmark" then return boot end
+boot(nil,function(env,_,filter,enable)
+    local function noop() end
+    local log=env.QuestScrollFrame
+    local function item(id,index)
+        return {questID=id,questLogIndex=index,info={header={questLogIndex=index}},
+            IsShown=function(s) return not s.hidden end,
+            Hide=function(s) s.hidden=true end,Show=function(s) s.hidden=false end}
+    end
+    local function pool(items)
+        return {EnumerateActive=function()
+            local i=0
+            return function() i=i+1; return items[i] end
+        end}
+    end
+    local a,b,line,pin,h,g,empty=item(2,1),item(4,3),item(4),item(4),item(nil,1),item(nil,3),item()
+    local list={a,b}
+    log.titleFramePool,log.objectiveFramePool,log.headerFramePool=pool(list),pool({line}),pool({h,g})
+    local layouts=0
+    log.Contents={FindButtonByQuestID=function(_,id) if id==4 then return pin end end,
+        Layout=function() layouts=layouts+1 end}
+    function log:SetVerticalScroll(y) assert(y==0) end
+    function log:CreateFontString() empty.SetPoint=noop; empty.SetText=noop; return empty end
+    local ready,collapsed=2,false
+    env.C_QuestLog=setmetatable({
+        ReadyForTurnIn=function(id) return id==ready end,
+        GetNumQuestLogEntries=function() return 4 end,
+        GetInfo=function(i) return {isCollapsed=i==3 and collapsed,questID=i} end
+    },strict)
+    -- Only the game may rebuild the native pools. The strict environment
+    -- rejects any addon call to the global quest list update function.
+    local function nativeRefresh()
+        for _,v in ipairs({a,b,line,pin,h,g}) do v:Show() end
+        log:UpdateBackground()
+    end
+    filter(false); filter("invalid")
+    assert(layouts==0)
+    filter(true); filter(true)
+    assert(layouts==1 and not a.hidden and b.hidden and line.hidden and pin.hidden and g.hidden)
+    ready=4
+    nativeRefresh()
+    assert(a.hidden and not b.hidden and not g.hidden)
+    list[2]=nil
+    nativeRefresh()
+    assert(not empty.hidden and g.hidden)
+    collapsed=true
+    nativeRefresh()
+    assert(empty.hidden and not g.hidden)
+    filter(false); filter(false)
+    assert(not a.hidden and layouts==2)
+    filter(true)
+    enable(false)
+    assert(not a.hidden and layouts==4)
+    filter(true)
+    assert(layouts==4)
+end)
 boot(nil,nil,nil,true)
 assert(boot({enabled=false}).useTitleColors==false)
 for _,value in ipairs({true,false}) do
@@ -486,6 +547,7 @@ for _,key in ipairs({"SetFocus","GetBindingAction","SetOverrideBinding","ClearOv
     local ok,err=pcall(boot,nil,function(env,frame)
         local value
         if key=="SetFocus" then value=frame[key]
+        elseif key=="Menu" then value=env.Menu
         elseif key=="GetCurrentButton" then value=env.SmartNavigation[key]
         else value=env[key] end
     end)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.7
+
+Turn-in filtering is available for internal testing only.
+
 ## 1.1.2
 
 Quest markers are 25% smaller and aligned with the level text while keeping their original click areas, highlights and glow.

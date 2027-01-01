@@ -336,7 +336,92 @@ local function updateWidth()
     end
 end
 
+-- The native search predicate is private. Filter the rows it produced just
+-- before WoW's vertical layout, leaving search, tracking and map pins alone.
+local readyOnly, filterHooked, emptyLabel
+local suppressed = {}
+local function hideEntry(frame)
+    if frame and frame:IsShown() then
+        suppressed[frame] = true
+        frame:Hide()
+    end
+end
+
+local function filterLog(log)
+    -- A native rebuild has already recycled the previous pool entries.
+    wipe(suppressed)
+    if emptyLabel then emptyLabel:Hide() end
+    if not readyOnly then return end
+    local hidden, headers = {}, {}
+    local any = false
+    for row in log.titleFramePool:EnumerateActive() do
+        local id = row.questID
+        if C_QuestLog.ReadyForTurnIn(id) then
+            any = true
+            local header = row.info.header
+            if header then headers[header.questLogIndex] = true end
+        else
+            hidden[id] = true
+            hideEntry(row)
+            hideEntry(log.Contents:FindButtonByQuestID(id))
+        end
+    end
+    for line in log.objectiveFramePool:EnumerateActive() do
+        if hidden[line.questID] then hideEntry(line) end
+    end
+    -- Collapsed groups have no rows. Keep them expandable if they match.
+    for group in log.headerFramePool:EnumerateActive() do
+        local index = group.questLogIndex
+        local info = C_QuestLog.GetInfo(index)
+        if info and info.isCollapsed then
+            for i=index+1,C_QuestLog.GetNumQuestLogEntries() do
+                local quest = C_QuestLog.GetInfo(i)
+                if not quest or quest.isHeader then break end
+                if not quest.isHidden and not quest.isTask and C_QuestLog.ReadyForTurnIn(quest.questID) then
+                    headers[index],any = true,true
+                    break
+                end
+            end
+        end
+        if not headers[index] then hideEntry(group) end
+    end
+    if not any then
+        if not emptyLabel then
+            emptyLabel = log:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+            emptyLabel:SetPoint("TOP",log,"TOP",0,-24)
+            emptyLabel:SetText("No matching quests ready for turn-in.")
+        end
+        emptyLabel:Show()
+    end
+end
+
+-- Reuse the current rows. Rebuilding the quest log here would run Blizzard's
+-- pooled button and gamepad setup from the addon.
+local function setReady(value)
+    readyOnly = value
+    if value then
+        filterLog(QuestScrollFrame)
+    else
+        for frame in pairs(suppressed) do frame:Show() end
+        wipe(suppressed)
+        if emptyLabel then emptyLabel:Hide() end
+    end
+    QuestScrollFrame.Contents:Layout()
+    QuestScrollFrame:SetVerticalScroll(0)
+end
+
+function ns.SetReadyOnly(value)
+    if not db.enabled or type(value)~="boolean" or value==(readyOnly==true) then return end
+    if not QuestScrollFrame then return end
+    if not filterHooked then
+        hooksecurefunc(QuestScrollFrame,"UpdateBackground",filterLog)
+        filterHooked = true
+    end
+    setReady(value)
+end
+
 local function apply()
+    if not db.enabled and readyOnly then setReady(false) end
     if not tracker and ns.IsEnabled() then
         tracker = QuestObjectiveTracker
         if not tracker then loader:RegisterEvent("ADDON_LOADED"); return end
