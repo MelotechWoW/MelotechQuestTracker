@@ -1,5 +1,9 @@
 # Quest Tracker readiness review
 
+## Optional completion tracking
+
+WoW reports current readiness but the watch list does not distinguish a new completion from a manually tracked turn-in. Observe only watched quests on quest log updates, reset observations on watch changes and use the native removal API after combat. No polling or interaction hooks are needed.
+
 Reviewed 2026-12-30 for WoW Forever 1.60.1.71619, interface 16001.
 The accepted baseline is 0.2.14 at 0df18b9. The local candidate is 0.2.15.
 
@@ -30,7 +34,7 @@ Only the client can verify the protected action itself.
 - AnchorSelectionFrame adjusts only the expected native points. Combat defers
   width and artwork changes. Disabled hooks remain installed but should be inert.
   The pool retains its title layers and the header and border hide for reuse.
-- Options is a native form. Only the Panel shortcut opens a category.
+- Options is a native form. Panel and Tracked Quests shortcuts open their respective categories.
   Enabled, width and title colors persist. Repeated values are ignored.
 
 ## Repeatable checks

@@ -484,8 +484,42 @@ local function apply()
     end
 end
 
-local function registerPanel(category)
-    local page = Settings.RegisterVerticalLayoutSubcategory(category,"Panel")
+-- Only remove watches observed changing from unfinished to ready.
+local unfinished = {}
+local function checkCompletions()
+    local log = C_QuestLog
+    for index=log.GetNumQuestWatches(),1,-1 do
+        local id = log.GetQuestIDForQuestWatchIndex(index)
+        if id then
+            local ready = log.ReadyForTurnIn(id)
+            if ready == false then
+                unfinished[id] = true
+            elseif ready and unfinished[id] then
+                if InCombatLockdown() then
+                    loader:RegisterEvent("PLAYER_REGEN_ENABLED")
+                else
+                    unfinished[id] = nil
+                    log.RemoveQuestWatch(id)
+                end
+            end
+        end
+    end
+end
+
+local function updateCompletionTracking()
+    wipe(unfinished)
+    if db.enabled and db.untrackOnCompletion then
+        loader:RegisterEvent("QUEST_WATCH_LIST_CHANGED")
+        loader:RegisterEvent("QUEST_LOG_UPDATE")
+        checkCompletions()
+    else
+        loader:UnregisterEvent("QUEST_WATCH_LIST_CHANGED")
+        loader:UnregisterEvent("QUEST_LOG_UPDATE")
+    end
+end
+
+local function registerPage(category,label)
+    local page = Settings.RegisterVerticalLayoutSubcategory(category,label)
     local button = CreateSecureDelegate and CreateSecureDelegate(CreateSettingsButtonInitializer)
         or CreateSettingsButtonInitializer
     local function open()
@@ -496,8 +530,13 @@ local function registerPanel(category)
             Settings.OpenToCategory(page:GetID())
         end
     end
-    Settings.RegisterInitializer(category,button("Panel",OPEN or "Open",open,nil,false))
+    Settings.RegisterInitializer(category,button(label,OPEN or "Open",open,nil,false))
 
+    return page
+end
+
+local function registerPanel(category)
+    local page = registerPage(category,"Panel")
     local function validWidth(v)
         return type(v)=="number" and v>=220 and v<=600 and v%1==0
     end
@@ -512,6 +551,18 @@ local function registerPanel(category)
     local range = Settings.CreateSliderOptions(220,600,1)
     range:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right,tostring)
     Settings.CreateSlider(page,width,range)
+end
+
+local function registerTrackedQuests(category)
+    local page = registerPage(category,"Tracked Quests")
+    local untrack = Settings.RegisterProxySetting(page,name.."_untrackOnCompletion",
+        Settings.VarType.Boolean,"Untrack quests when completed",false,
+        function() return db.untrackOnCompletion end,function(value)
+            if type(value)~="boolean" or value==db.untrackOnCompletion then return end
+            db.untrackOnCompletion = value
+            updateCompletionTracking()
+        end)
+    Settings.CreateCheckbox(page,untrack)
 
     db.iconPosition=nil
     if type(db.useTitleColors)~="boolean" then db.useTitleColors=db.useIcons==true end
@@ -528,8 +579,26 @@ end
 
 loader:RegisterEvent("ADDON_LOADED")
 loader:SetScript("OnEvent", function(self, event, addon)
+    if event=="QUEST_LOG_UPDATE" then
+        checkCompletions()
+        return
+    end
+    if event=="QUEST_WATCH_LIST_CHANGED" then
+        local id = addon
+        if id then
+            unfinished[id] = nil
+            if C_QuestLog.GetQuestWatchType(id) and C_QuestLog.ReadyForTurnIn(id)==false then
+                unfinished[id] = true
+            end
+        else
+            wipe(unfinished)
+            checkCompletions()
+        end
+        return
+    end
     if event=="PLAYER_REGEN_ENABLED" then
         self:UnregisterEvent(event)
+        if db.enabled and db.untrackOnCompletion then checkCompletions() end
         updateWidth()
         updateBackground()
         return
@@ -548,6 +617,7 @@ loader:SetScript("OnEvent", function(self, event, addon)
     db = MelotechQuestTrackerDB
     db.transparency = nil -- Retire the pre-0.1.15 setting.
     if type(db.enabled) ~= "boolean" then db.enabled = true end
+    db.untrackOnCompletion = db.untrackOnCompletion == true
 
     function ns.IsEnabled()
         return db.enabled
@@ -556,6 +626,7 @@ loader:SetScript("OnEvent", function(self, event, addon)
     local function setEnabled(value)
         if type(value) ~= "boolean" or value == db.enabled then return end
         db.enabled = value
+        updateCompletionTracking()
         if not value and (not tracker or not readyButton) then loader:UnregisterEvent("ADDON_LOADED") end
         apply()
     end
@@ -565,6 +636,8 @@ loader:SetScript("OnEvent", function(self, event, addon)
         Settings.VarType.Boolean, "Enabled", true, ns.IsEnabled, setEnabled)
     Settings.CreateCheckbox(category, setting)
     registerPanel(category)
+    registerTrackedQuests(category)
     Settings.RegisterAddOnCategory(category)
+    updateCompletionTracking()
     apply()
 end)

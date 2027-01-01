@@ -2,7 +2,7 @@ local name = "MelotechQuestTracker"
 local toc = assert(io.open(name..".toc"))
 local manifest = toc:read("*a")
 toc:close()
-assert(manifest:match("## Version: 1%.2%.0%s") and manifest:match("## SavedVariables: "..name.."DB"))
+assert(manifest:match("## Version: 1%.3%.0%s") and manifest:match("## SavedVariables: "..name.."DB"))
 local _, entries = manifest:gsub("%.lua", "")
 assert(entries == 1 and manifest:find(name..".lua",1,true))
 local function read(path)
@@ -31,11 +31,14 @@ local function boot(saved, fault, workload, late)
     local registered, checkbox, handler, created, get, set
 
     local combat,waiting=false,false
+    local events,completion={}
     function frame:RegisterEvent(e)
+        if e=="QUEST_LOG_UPDATE" or e=="QUEST_WATCH_LIST_CHANGED" then events[e]=true; return end
         if e=="PLAYER_REGEN_ENABLED" then waiting=true; return end
         assert(e=="ADDON_LOADED" and not registered); registered=true
     end
     function frame:UnregisterEvent(e)
+        if e=="QUEST_LOG_UPDATE" or e=="QUEST_WATCH_LIST_CHANGED" then events[e]=nil; return end
         if e=="PLAYER_REGEN_ENABLED" then waiting=false; return end
         assert(e=="ADDON_LOADED" and registered); registered=false
     end
@@ -130,7 +133,7 @@ local function boot(saved, fault, workload, late)
     setmetatable(art,strict)
     local function rejectLayout() error("Quest padding must not change native row geometry") end
     block.SetPoint,block.ClearAllPoints,block.SetWidth,block.SetSize=rejectLayout,rejectLayout,rejectLayout,rejectLayout
-    local page, sliders = {}, {}
+    local page, tracked, sliders = {}, {}, {}
     function tracker:CreateTexture() error("WoW owns the tracker background") end
     function tracker:EnumerateActiveBlocks(fn) if self.active then fn(block) end end
     function tracker:MarkDirty() self.dirty=true end
@@ -155,8 +158,9 @@ local function boot(saved, fault, workload, late)
         local original=t[k]
         t[k]=function(...) original(...); fn(...) end
     end
-    local border,openPanel,opens
+    local border,openPanel,opens,openTracked
     opens=0
+    function tracked:GetID() return 124 end
     function page:GetID() return 123 end
     local env = {
         wipe=function(t) for key in pairs(t) do t[key]=nil end end,
@@ -170,7 +174,7 @@ local function boot(saved, fault, workload, late)
         GetQuestDifficultyColor=function(n) assert(n==30 or n==58); return {r=1,g=1,b=0} end,
         DUNGEON="Donjon",
         ELITE="Élite",
-        C_AddOns={GetAddOnMetadata=function(n,k) assert(n==name and k=="Version"); return "1.2.0" end},
+        C_AddOns={GetAddOnMetadata=function(n,k) assert(n==name and k=="Version"); return "1.3.0" end},
         CreateFrame=function(kind,...)
             local id,parent,template=...
             if parent==count then
@@ -211,12 +215,14 @@ local function boot(saved, fault, workload, late)
         QuestScrollFrame=log,QuestLogCount=count,
         CreateSecureDelegate=false, OPEN="Open", MinimalSliderWithSteppersMixin={Label={Right=1}},
         C_SettingsUtil=false,
-        CreateSettingsButtonInitializer=function(label,_,open) assert(label=="Panel"); openPanel=open; return page end,
+        CreateSettingsButtonInitializer=function(label,_,open)
+            if label=="Tracked Quests" then openTracked=open; return tracked end
+            assert(label=="Panel"); openPanel=open; return page end,
         Settings=setmetatable({
-            OpenToCategory=function(id) assert(id==123 and not combat); opens=opens+1 end,
+            OpenToCategory=function(id) assert(id==123+opens and not combat); opens=opens+1 end,
             VarType={Boolean="boolean",Number="number"},
-            RegisterVerticalLayoutSubcategory=function(c,t) assert(c==category and t=="Panel"); return page end,
-            RegisterInitializer=function(c,p) assert(c==category and p==page) end,
+            RegisterVerticalLayoutSubcategory=function(c,t) assert(c==category and (t=="Panel" or t=="Tracked Quests")); return t=="Panel" and page or tracked end,
+            RegisterInitializer=function(c,p) assert(c==category and (p==page or p==tracked)) end,
             CreateSliderOptions=function(l,h,step)
                 assert(step==1)
                 return {SetLabelFormatter=function(s,_,f) s.format=f end}
@@ -224,11 +230,16 @@ local function boot(saved, fault, workload, late)
             CreateSlider=function(c,s,o) assert(c==page); s.format=o.format end,
             RegisterVerticalLayoutCategory=function(t) assert(t=="Melotech Quest Tracker"); return category end,
             RegisterProxySetting=function(c,k,t,label,default,g,s)
-                if c==page then
+                if k==name.."_untrackOnCompletion" then
+                    assert(c==tracked and t=="boolean" and default==false and label=="Untrack quests when completed")
+                    completion={get=g,set=s}
+                    return completion
+                end
+                if c==page or c==tracked then
                     if label=="Use dungeon/elite title colors" then
-                        assert(t=="boolean" and default==false and k==name.."_useTitleColors")
+                        assert(c==tracked and t=="boolean" and default==false and k==name.."_useTitleColors")
                     else
-                        assert(t=="number" and label=="Panel Width")
+                        assert(c==page and t=="number" and label=="Panel Width")
                     end
                     sliders[label]={get=g,set=s}
                     return sliders[label]
@@ -239,7 +250,8 @@ local function boot(saved, fault, workload, late)
                 return g
             end,
             CreateCheckbox=function(c,b)
-                if c==page then assert(b==sliders["Use dungeon/elite title colors"]); return end
+                if c==tracked and b==completion then completion.registered=true; return end
+                if c==tracked then assert(b==sliders["Use dungeon/elite title colors"]); return end
                 assert(c==category and b==get and not checkbox); checkbox=true end,
             RegisterAddOnCategory=function(c) assert(c==category and checkbox and not registered) end
         },strict)
@@ -266,15 +278,17 @@ local function boot(saved, fault, workload, late)
         handler(frame,"ADDON_LOADED","Blizzard_UIPanels_Game")
         assert(not registered and tracker.refresh and ns.SetReadyOnly)
     end
-    assert(not registered and checkbox and ns.version=="1.2.0")
+    assert(not registered and checkbox and ns.version=="1.3.0")
     if workload then return workload(tracker,block,text,set) end
     assert(opens==0)
     combat=true
     openPanel()
+    openTracked()
     combat=false
     assert(opens==0)
     openPanel()
-    assert(opens==1)
+    openTracked()
+    assert(opens==2)
     local colors=sliders["Use dungeon/elite title colors"]
     assert(colors and not sliders["Icon Position"] and env.MelotechQuestTrackerDB.iconPosition==nil)
     assert(not sliders["Background Transparency"] and env.MelotechQuestTrackerDB.transparency==nil)
@@ -342,14 +356,14 @@ local function boot(saved, fault, workload, late)
         -- Passive layout and preview reads must not open a page or commit an option.
         local w,c=width.get(),colors.get()
         tracker.refresh()
-        assert(width.get()==w and colors.get()==c and opens==1)
+        assert(width.get()==w and colors.get()==c and opens==2)
         set(false)
         assert(offsets.TOPLEFT==-30 and offsets.TOPRIGHT==5)
         checkWidth(260)
         assert(not border.shown)
         tracker.refresh()
         panel:AnchorSelectionFrame()
-        assert(not block.layer.shown and not border.shown and opens==1,"incomplete cleanup")
+        assert(not block.layer.shown and not border.shown and opens==2,"incomplete cleanup")
         assert(rods.alpha==.9)
         for _,piece in ipairs(pieces) do assert(not piece.visible) end
         set(true)
@@ -480,11 +494,50 @@ local function boot(saved, fault, workload, late)
         assert(not tracker.refresh and not block.layer)
         assert(moves==0 and not border)
     end
-    if fault then fault(env,frame,ns.SetReadyOnly,set) end
+    assert(completion.registered)
+    if fault then fault(env,frame,ns.SetReadyOnly,set,completion,handler,events,function(v) combat=v end) end
     return env.MelotechQuestTrackerDB,get,set
 end
 
 if ...=="benchmark" then return boot end
+boot(nil,function(env,frame,_,enable,option,send,events,setCombat)
+    assert(not option.get() and not next(events))
+    local watched,ready={1,2,3},{true,false,false}
+    env.C_QuestLog={
+        GetNumQuestWatches=function() return #watched end,
+        GetQuestIDForQuestWatchIndex=function(i) return watched[i] end,
+        ReadyForTurnIn=function(id) return ready[id] end,
+        GetQuestWatchType=function(id) if watched[2]==id then return 0 end end,
+        RemoveQuestWatch=function(id)
+            assert(table.remove(watched)==id)
+            send(frame,"QUEST_WATCH_LIST_CHANGED",id,false)
+            return true
+        end,
+    }
+    option.set(true)
+    assert(events.QUEST_LOG_UPDATE and events.QUEST_WATCH_LIST_CHANGED)
+    ready[2],ready[3]=true,true
+    send(frame,"QUEST_LOG_UPDATE")
+    assert(#watched==1 and watched[1]==1)
+    watched[2]=2
+    send(frame,"QUEST_WATCH_LIST_CHANGED",2,true)
+    send(frame,"QUEST_LOG_UPDATE")
+    assert(#watched==2)
+    ready[2]=false
+    send(frame,"QUEST_LOG_UPDATE")
+    setCombat(true)
+    ready[2]=true
+    send(frame,"QUEST_LOG_UPDATE")
+    assert(#watched==2)
+    setCombat(false)
+    send(frame,"PLAYER_REGEN_ENABLED")
+    assert(#watched==1)
+    enable(false)
+    assert(not next(events) and option.get())
+    enable(true)
+    option.set(false)
+    assert(not next(events))
+end)
 boot(nil,function(env,_,filter,enable)
     local function noop() end
     local log=env.QuestScrollFrame
@@ -583,6 +636,7 @@ enable(true)
 assert(persisted.width==360)
 local previous={enabled=false,transparency=35,autoUntrack=true}
 assert(boot(previous)==previous and previous.enabled==false and previous.autoUntrack)
+assert(previous.untrackOnCompletion==false)
 for _,key in ipairs({"SetFocus","GetBindingAction","SetOverrideBinding","ClearOverrideBindings","Menu","GetCurrentButton"}) do
     local ok,err=pcall(boot,nil,function(env,frame)
         local value
